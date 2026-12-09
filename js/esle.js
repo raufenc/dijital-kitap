@@ -179,8 +179,9 @@ export function esle(karekodlar, dosyalar, boyut = new Map()) {
     enIyi.set(q.id, L);
     adaylar.push(...L);
   }
-  // eş puanda: daha küçük dosya, sonra daha kısa ad
-  adaylar.sort((a, b) => b.p - a.p || (boyut.get(a.d.yol) ?? 0) - (boyut.get(b.d.yol) ?? 0) || a.d.yol.length - b.d.yol.length);
+  // eş puanda: Word / PowerPoint / Excel en sona (aynı adlı PDF kitabın içinde okunur — v12), sonra daha küçük dosya, sonra daha kısa ad
+  const ofis = (d) => (/\.(docx?|odt|rtf|pptx?|ppsx?|odp|xlsx?|ods)$/i.test(d.yol) ? 1 : 0);
+  adaylar.sort((a, b) => b.p - a.p || ofis(a.d) - ofis(b.d) || (boyut.get(a.d.yol) ?? 0) - (boyut.get(b.d.yol) ?? 0) || a.d.yol.length - b.d.yol.length);
   // aynı adresli karekodlar (ör. "kitap nasıl kullanılır" sayfasındaki örnekler) aynı dosyaya gider:
   // en iyi puanlı örnek eşleşir, ötekiler ondan kopyalanır
   const adresi = new Map(karekodlar.map((k) => [k.id, k.adres]));

@@ -9,7 +9,7 @@ prepareZXingModule({
   overrides: { locateFile: (yol, onek) => (yol.endsWith(".wasm") ? new URL("../lib/zxing/zxing_reader.wasm", import.meta.url).href : onek + yol) },
 });
 
-const SAYFA_EN = 1152, ZEMIN2K_EN = 2048, KUCUK_EN = 240, KAPAK_EN = 300, KALITE = 0.8;
+const BELGE_EN = 1400, SAYFA_EN = 1152, ZEMIN2K_EN = 2048, KUCUK_EN = 240, KAPAK_EN = 300, KALITE = 0.8;
 let doc = null;
 
 function cizimMatrisi(kirp, olcek) {
@@ -227,6 +227,19 @@ onmessage = async (e) => {
     } else if (tur === "svg") {
       const im = svgCiz(e.data.bayt, e.data.en);
       postMessage({ no, tamam: true, sonuc: im }, [im.data.buffer]);
+    } else if (tur === "belge") {
+      /* öğretmenin PDF'i: her sayfa BELGE_EN px enli WebP (kitabın okuyucusu sayfa sayfa gösterir; tabletin PDF göstericisi gerekmez) */
+      const veri = new Uint8Array(await e.data.pdf.arrayBuffer());
+      const bd = mupdf.Document.openDocument(veri, "application/pdf");
+      const N = Math.min(bd.countPages(), 400), sayfa = [];
+      for (let i = 0; i < N; i++) {
+        const sf = bd.loadPage(i), r = sf.getBounds();
+        const im = ciz(sf, r, BELGE_EN);
+        sayfa.push({ veri: await webp(im, BELGE_EN), w: im.width, h: im.height });
+        sf.destroy?.();
+      }
+      bd.destroy?.();
+      postMessage({ no, tamam: true, sonuc: { N, sayfa } }, sayfa.map((x) => x.veri.buffer));
     } else if (tur === "qr") {
       postMessage({ no, tamam: true, sonuc: await karekod(e.data.img) });
     }

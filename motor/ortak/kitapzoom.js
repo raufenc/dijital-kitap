@@ -950,7 +950,8 @@
       /* Sınıf Ekranı'nda kendiliğinden açılmaz (kumandadan kapatılamazdı); pencere gizli
          kurulur ki kumandadaki pencerenin tuşları tahtada da aynı tuşa düşsün */
       if (izleCihazi()) { tanitimKur(); return; }
-      setTimeout(function () { if (!panelAcik()) tanitimAc(); }, 1200);
+      /* v12 (9.12.2026) — Rauf: "her açılışta tekrar tekrar aynı kullanım ekranının gelmesine gerek yok":
+         kendiliğinden açılmaz; sol alttaki «Nasıl kullanılır?» düğmesi (kitapek.js) açar, ilk açılışta yalnız o düğme kısa bir süre parlar */
     })();
 
     /* --------------------------------------------------------------
@@ -2676,13 +2677,14 @@
         var y = t.y;
         if (y && typeof y === 'object' && isFinite(y.x) && isFinite(y.y) && (y.k === '' || y.k === 'sol' || y.k === 'sag'))
           KK.sabit = { k: y.k, x: Math.max(0, Math.min(1, +y.x)), y: Math.max(0, Math.min(1, +y.y)) };
-      } catch (e) { }
+        else if (y !== 0) KK.sabit = { k: 'sol', x: 0, y: 0 };      /* v12: KALEM SOLDA — öğretmen: "kalem gibi araçlar sol tarafta kalsın" */
+      } catch (e) { KK.sabit = { k: 'sol', x: 0, y: 0 }; }
     }
     function kkTercihYaz() {
       var t = { r: KK.renk, w: KK.kal, a: KK.sonArac, t: KK.takip ? 1 : 0, k: KK.kucuk ? 1 : 0 };
       if (KK.parmakT === 0 || KK.parmakT === 1) t.pg = KK.parmakT;
       if (KK.silme === 'y') t.sm = 'y';
-      if (KK.sabit) t.y = { k: KK.sabit.k, x: +KK.sabit.x.toFixed(4), y: +KK.sabit.y.toFixed(4) };
+      t.y = KK.sabit ? { k: KK.sabit.k, x: +KK.sabit.x.toFixed(4), y: +KK.sabit.y.toFixed(4) } : 0;   /* 0: kendisi yer seçsin (v12) */
       try { localStorage.setItem(KK_TERCIH, JSON.stringify(t)); } catch (e) { }
     }
     function kkSeritHtml() {
@@ -2700,11 +2702,15 @@
       return h + '</span>' + ceSeritHtml() + '<span class="kk-sg kk-isler">' +
         '<button type="button" class="kk-s kk-a" data-kk="silgi" title="Silgi (E) · yine dokun: seçenekler" aria-label="Silgi" aria-pressed="false">' + svg(KK_IK.silgi) + '</button>' +
         '<button type="button" class="kk-s kk-a" data-kk="geri" title="Geri al (Ctrl+Z)" aria-label="Geri al">' + svg(KK_IK.geri) + '</button>' +
-        '<button type="button" class="kk-s kk-a" data-kk="ileri" title="Yinele (Ctrl+Y)" aria-label="Yinele">' + svg(KK_IK.ileri) + '</button></span>';
+        '<button type="button" class="kk-s kk-a" data-kk="ileri" title="Yinele (Ctrl+Y)" aria-label="Yinele">' + svg(KK_IK.ileri) + '</button></span>' +
+        /* v12 — Rauf: "çarpı yanlış anlaşılıyor, direkt «kalemi kapat» desin" */
+        '<span class="kk-sg kk-kapatg"><button type="button" class="kk-s kk-kalemkapat" data-kk="bitti" title="Kalemi kapat (Esc)" aria-label="Kalemi kapat">' +
+        svg('<path d="M15.2 4.8l4 4L8.4 19.6 3.6 20.4l.8-4.8z"/><path d="M3 3l18 18"/>') + '<span>Kalemi kapat</span></button></span>';
     }
     function kkAyarHtml() {
       var h = '<div class="kk-ay-bas"><b>Kalem ayarları</b>' +
-        '<button type="button" class="kk-ay-x" data-kk="ayarx" title="Kapat" aria-label="Kalem ayarlarını kapat">✕</button></div>' +
+        '<button type="button" class="kk-ay-x" data-kk="ayarx" title="Kapat" aria-label="Kalem ayarlarını kapat">✕</button>' +
+        '<button type="button" class="kk-ay-kapat" data-kk="bitti" title="Kalemi kapat (Esc)">Kalemi kapat</button></div>' +
         '<button type="button" class="kk-ay-sat kk-takip" data-kk="takip" role="switch" aria-checked="true">' +
         '<span class="kk-ay-ad">Otomatik takip<small>Büyütünce şerit yazının yanında durur</small></span>' +
         '<i class="kk-anahtar" aria-hidden="true"></i></button>' +
@@ -2966,10 +2972,12 @@
       if (!p || !KK.acik || p.hidden || p.classList.contains('kk-izle')) return;
       if (kkTas && kkTas.oynadi) return;                           /* sürüklenirken */
       p.classList.toggle('kk-dikey', !!(KK.sabit && KK.sabit.k));
+      p.classList.remove('kk-dikey2');
       var sr = sahne.getBoundingClientRect(), W = sr.width, H = sr.height, w = p.offsetWidth, h = p.offsetHeight;
       if (!w || !h || !W || !H) return;
       if (KK.sabit) {                                             /* taşınmış: orada kalır (25.10.2026) */
-        if (KK.sabit.k && h > H - 16) { p.classList.remove('kk-dikey'); w = p.offsetWidth; h = p.offsetHeight; }   /* dikey sığmıyor */
+        if (KK.sabit.k && h > H - 16) { p.classList.add('kk-dikey2'); w = p.offsetWidth; h = p.offsetHeight; }       /* v12: dikey sığmıyor → iki sütun */
+        if (KK.sabit.k && h > H - 16) { p.classList.remove('kk-dikey', 'kk-dikey2'); w = p.offsetWidth; h = p.offsetHeight; }   /* yine sığmıyor: yatay */
         var q = kkSabitYer(W, H, w, h, KK.sabit);
         if (KK.sabit.k && p.classList.contains('kk-dikey')) q.y = kkKenarY(sr, q.x, w, h, q.y);   /* kenardaki okların üstü / altı */
         kkSeritKoy(q.x, q.y, 'sabit', w, h, hemen);
@@ -3606,7 +3614,7 @@
         z2.src = adres('zemin2k', no, '.webp');
       }
       function yakinlar() {                                  /* açık yayılım ve iki yanı */
-        var a = Math.max(0, flip.c - 1), b = Math.min(flip.yapraklar.length - 1, flip.c + 1);
+        var a = Math.max(0, flip.c - 1), b = Math.min(flip.yapraklar.length - 1, flip.c + 2);   /* v12: bir sonraki yayılım önden (çevirince bekleme yok) */
         var acik = acikYuzler();
         for (var i = a; i <= b; i++) {
           var y = flip.yapraklar[i];

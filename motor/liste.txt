@@ -8,6 +8,8 @@ etkinlik/_ortak/etkinlik-kapat.js
 etkinlik/_ortak/oyun-zarif.css
 flip.js
 kitap.css
+kitapek.css
+kitapek.js
 kitaptema.css
 kitapyan.css
 kitapyan.js

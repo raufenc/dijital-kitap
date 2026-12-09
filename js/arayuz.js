@@ -1,10 +1,10 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle } from "./fabrika.js?v=11";
-import { denetle } from "./denetim.js?v=11";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=11";
-import { etiketOku } from "./esle.js?v=11";
-import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=11";
-import { SURUM } from "./fabrika.js?v=11";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle, belgeSayfala } from "./fabrika.js?v=12";
+import { denetle } from "./denetim.js?v=12";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=12";
+import { etiketOku } from "./esle.js?v=12";
+import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=12";
+import { SURUM } from "./fabrika.js?v=12";
 surumAyarla(SURUM); hataYakala();
 kaydet("acilis", { ekran: `${screen.width}x${screen.height}`, dil: navigator.language, cekirdek: navigator.hardwareConcurrency || 0, bellek: navigator.deviceMemory || 0 });
 
@@ -239,6 +239,12 @@ async function kur() {
         if (!onbellek.has(y)) onbellek.set(y, await kaynakHazirla(y, malzeme, kullanilan).catch((h) => { console.warn(y, h); return null; }));
         const kz = onbellek.get(y); if (!kz) continue;
         malzemeKaynak.set(k.id, { ...kz, ad: kaynakAdi(k, kz.tur) });
+      }
+      // öğretmenin PDF'leri sayfa sayfa resme (kitabın içindeki okuyucu için)
+      const belgeler = [...new Map([...malzemeKaynak.values()].filter((x) => x.tur === "belge").map((x) => [x.yol, x])).values()];
+      if (belgeler.length) {
+        const S = await belgeSayfala(belgeler, (i, n) => durum(`Öğretmen PDF'leri hazırlanıyor: ${i} / ${n}`));
+        for (const [id, kz] of malzemeKaynak) if (S.has(kz.yol)) malzemeKaynak.set(id, { ...kz, ...S.get(kz.yol) });
       }
     }
     const motor = await motorYukle();

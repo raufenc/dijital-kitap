@@ -12,7 +12,7 @@
      zip yazılırken tek tek okunur.
    ============================================================ */
 import { unzipSync, deflateSync } from "../lib/fflate.js";
-import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=11";
+import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=12";
 
 export class Tembel {
   constructor(boyut, veri) { this.boyut = boyut; this.veri = veri; }   // veri(): Promise<Uint8Array|Blob>
@@ -154,7 +154,8 @@ export async function kaynakHazirla(yol, dosyalar, kullanilan) {
     const f = dosyalar.get(yol);
     const klasor = sinif === "ses" ? "kaynak/ses/" : sinif === "video" ? "kaynak/video/" : "kaynak/belge/";
     const p = essiz(klasor, sade(ad));
-    const tur = sinif === "ses" ? "ses" : sinif === "video" ? "video" : /\.(pdf|png|jpe?g|webp|gif|svg)$/i.test(ad) ? "etkinlik" : "eba";
+    /* v12 (9.12.2026): PDF → "belge" (kitabın içindeki okuyucuda sayfa sayfa), resim → "resim", öbürü → "dosya" (önce tanıtılır, istenirse iner) */
+    const tur = sinif === "ses" ? "ses" : sinif === "video" ? "video" : /\.pdf$/i.test(ad) ? "belge" : /\.(png|jpe?g|webp|gif|svg)$/i.test(ad) ? "resim" : "dosya";
     return { tur, yol: p, boyut: f.size, dosyalar: [[p, f]] };
   }
   if (sinif === "klasor") {
@@ -181,7 +182,7 @@ export async function kaynakHazirla(yol, dosyalar, kullanilan) {
       const g = adlar.filter((a) => GIRIS.test(a.split("/").pop())).sort((a, b) => a.split("/").length - b.split("/").length)[0];
       if (!g) { // etkinlik değil: zip olduğu gibi indirilir
         const p = essiz("kaynak/belge/", sade(ad));
-        return { tur: "eba", yol: p, boyut: f.size, dosyalar: [[p, f]] };
+        return { tur: "dosya", yol: p, boyut: f.size, dosyalar: [[p, f]] };
       }
       taban = g.slice(0, g.lastIndexOf("/") + 1);
     }
@@ -207,7 +208,7 @@ const TUR_AD = { ses: "Ses", video: "Video", etkinlik: "Etkinlik", oyun: "Oyun",
   degerlendirme: "Değerlendirme", olcek: "Ölçek", liste: "Kontrol listesi", cevap: "Cevap anahtarı", kaynakca: "Kaynakça", dinleme: "Dinleme metni" };
 export function kaynakAdi(k, kaynakTur) {
   const e = etiketOku(k.etiket);
-  const t = TUR_AD[e.tur] || (kaynakTur === "ses" ? "Ses" : kaynakTur === "video" ? "Video" : kaynakTur === "etkinlik" ? "Etkinlik" : "Belge");
+  const t = TUR_AD[e.tur] || (kaynakTur === "ses" ? "Ses" : kaynakTur === "video" ? "Video" : kaynakTur === "etkinlik" ? "Etkinlik" : kaynakTur === "resim" ? "Resim" : kaynakTur === "dosya" ? "Dosya" : "Belge");
   return `${t}${e.no != null ? " " + e.no : ""} (s. ${k.sayfa})`;
 }
 

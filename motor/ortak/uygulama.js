@@ -22,9 +22,13 @@
     sarki: '<svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2v12.5"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/><path d="M9 9.5l11-2"/></svg>',
     eba: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></svg>',
     indir: '<svg viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
-    paket: '<svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>'
+    paket: '<svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
+    /* v12: öğretmenin belgeleri */
+    belge: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 13h7M8.5 16.5h5"/></svg>',
+    resim: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg>',
+    dosya: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>'
   };
-  var TUR_AD = { ses: 'Ses', etkinlik: 'Etkinlik', video: 'Video', sarki: 'Şarkı', eba: 'EBA' };
+  var TUR_AD = { ses: 'Ses', etkinlik: 'Etkinlik', video: 'Video', sarki: 'Şarkı', eba: 'EBA', belge: 'Belge', resim: 'Resim', dosya: 'Dosya' };
 
   /* ---------- yardımcılar ---------- */
   function basili(f) { return f - FARK; }
@@ -53,6 +57,8 @@
   /* En son kalınan sayfa bu tarayıcıda saklanır; adreste ?s= yoksa oradan açılır */
   var SON_ANAHTAR = K.anahtar || 'arapca6_2026_sonSayfa', SON = null;
   try { SON = parseInt(localStorage.getItem(SON_ANAHTAR), 10); } catch (e) {}   // flip kurulmadan oku (degisti adresi yeniler)
+  /* v12: DÖGEM'in kendi kaydı (SCORM) varsa o önce gelir: öğrenci başka bilgisayardan girse de kaldığı sayfa */
+  try { var LK = window.KitapScorm && parseInt(window.KitapScorm.konum(), 10); if (LK > 1 && LK <= TOPLAM) SON = LK; } catch (e) {}
 
   /* ---------- hotspot katmanı ---------- */
   function katmanKur(f, katman) {
@@ -110,6 +116,7 @@
     $('#uniteEt').textContent = u ? (u.no ? u.no + '. Ünite' : u.ad) : (pr < 1 ? 'Kapak' : (pr > SON_BASILI ? 'Arka kapak' : 'Giriş'));
     $('#dersEt').textContent = u && u.no ? u.ad : '';
     try { localStorage.setItem(SON_ANAHTAR, String(d.aktif)); } catch (e) {}   // en son kalınan sayfa
+    try { if (window.KitapScorm) window.KitapScorm.konumYaz(d.aktif); } catch (e) {}
     try { history.replaceState(null, '', '?s=' + (pr >= 1 && pr <= SON_BASILI ? pr : (pr < 1 ? 'kapak' : 'son'))); } catch (e) {}
     calanIsaretle();
   }
@@ -206,6 +213,11 @@
     var k = K.kaynak[i];
     olay((K.olay || 'kitap6') + '_kaynak', { kaynak_turu: k.tur, kaynak_adi: k.ad, kitap_sayfasi: k.s });
     if (k.tur === 'ses') return sesCal(i);
+    /* v12: PDF, resim ve öbür belgeler kitabın kendi okuyucusunda (kitapek.js); eski paketlerde etkinlik sayılan PDF / resim de */
+    if (window.KitapBelge && (k.tur === 'belge' || k.tur === 'resim' || k.tur === 'dosya' ||
+        (k.tur === 'etkinlik' && /\.(pdf|png|jpe?g|webp|gif|svg)$/i.test(k.yol || '')))) {
+      panelAc('#pBelge'); sesDurdur(); window.KitapBelge.ac(k); return;
+    }
     if (k.tur === 'video' || k.tur === 'sarki') {
       panelAc('#pVideo');
       $('#videoRozet').textContent = TUR_AD[k.tur];
@@ -350,7 +362,10 @@
       if (k.s != null) return k.s >= u.bas && k.s <= u.son;
       return false;
     }
+    var buSayfa = sonDurum ? basili(sonDurum.aktif) : null;
     function suzgec(k) {
+      if (filtre === 'sayfa') return buSayfa != null && k.s != null && Math.abs(k.s - buSayfa) <= 1;   /* v12: açık iki sayfa */
+      if (filtre === 'belge') return k.tur === 'belge' || k.tur === 'resim' || k.tur === 'dosya';
       return filtre === 'hepsi' || filtre === k.tur || (filtre === 'video' && k.tur === 'sarki');
     }
     var yerlesen = {};
@@ -512,8 +527,17 @@
     bilgi: $('#zoomBilgi'),
     yaklas: $('#tYaklas'),
     uzaklas: $('#tUzaklas'),
-    yoksay: '.nokta'
+    yoksay: '.nokta',
+    kalemAnahtari: K.olay ? 'kitap_' + K.olay : undefined,     /* v12: kalem yazıları kitabın kimliğine (klasör adına değil) bağlı */
+    tanitimAnahtari: 'kitapTanitim_' + (K.olay || 'kitap')
   });
+  /* v12: kitapek.js (yardım turu, arama, belge okuyucu) için dışarı açılan */
+  window.KitapUyg = {
+    K: K, flip: flip, Z: Z, FARK: FARK, TOPLAM: TOPLAM, RTL: RTL,
+    git: function (f) { kapatHepsi(); flip.git(f); },
+    sayfayaGit: sayfayaGit, panelAc: panelAc, kapat: kapatHepsi, ac: ac, tost: tost, etiket: etiket,
+    durum: function () { return sonDurum; }
+  };
 
   /* ---------- klavye ---------- */
   document.addEventListener('keydown', function (e) {

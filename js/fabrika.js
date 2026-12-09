@@ -2,10 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=11";
-import { boyutu, Tembel } from "./malzeme.js?v=11";
+import { svgTemizle } from "./svg.js?v=12";
+import { boyutu, Tembel } from "./malzeme.js?v=12";
 
-export const SURUM = "11";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "12";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -395,6 +395,19 @@ export async function analiz(pdf, havuz, haber = () => {}, yonZorla = null) {
 }
 function bounds(s) { return [s.kok[0], s.kok[1], s.kok[0] + s.olcu[0], s.kok[1] + s.olcu[1]]; }
 
+/* KİTAPTA ARA (v12): bir sayfanın yazı satırları → [[yazı, x%, y%, en%, boy%], …] */
+function araSatir(satirlar, olcu) {
+  if (!satirlar || !olcu) return null;
+  const [W, H] = olcu, L = [], r1 = (v) => Math.round(v * 10) / 10;
+  for (const l of satirlar) {
+    let t = String(l.t || "").normalize("NFKC").replace(/\s+/g, " ").trim();
+    if (t.replace(/[\s\d.\-–_•·]/g, "").length < 2) continue;
+    if (/[\u0600-\u06FF]/.test(t)) t = arapcaOnar(t);
+    L.push([t, r1(l.x0 / W * 100), r1(l.y0 / H * 100), r1((l.x1 - l.x0) / W * 100), r1((l.y1 - l.y0) / H * 100)]);
+  }
+  return L.length ? L : null;
+}
+
 /* ------------------------------------------------------------ 2. sayfa işleme */
 export async function isle(an, havuz, ilerle = () => {}) {
   let bitti = 0;
@@ -404,6 +417,7 @@ export async function isle(an, havuz, ilerle = () => {}) {
     s.katman = !!s.svg;
     if (!s.katman) delete s.dosya.zemin2k;
     for (const h of [...s.qr, ...s.baglanti]) h.etiket = yakinYazi(h, s.satirlar || [], s.olcu);
+    s.ara = araSatir(s.satirlar, s.olcu);   // v12: kitapta ara için yazı + yer (%), satırların kendisi bellekte kalmasın
     delete s.satirlar;
     ilerle(++bitti, an.N, k, s);
     return s;
@@ -584,9 +598,11 @@ export async function paketKur(A, d, P, motor) {
       const kz = d.malzeme && d.malzeme.get(n + "|" + h.url);   // öğretmenin dosyası (malzeme.js)
       if (kz) {
         for (const [ad, v] of kz.dosyalar) F.set(ad, v);
-        const et = kz.tur === "ses" ? "Ses" : kz.tur === "video" ? "Video" : kz.tur === "etkinlik" ? "Etkinlik" : "Belge";
+        const et = kz.tur === "ses" ? "Ses" : kz.tur === "video" ? "Video" : kz.tur === "etkinlik" ? "Etkinlik" : kz.tur === "resim" ? "Resim" : kz.tur === "dosya" ? "Dosya" : "Belge";
         const no = kaynak.filter((q) => q.et === et).length + 1;
-        kaynak.push({ tur: kz.tur, no, ad: kz.ad, et, yol: kz.yol, adres: h.url, s: pr, u });
+        const kk = { tur: kz.tur, no, ad: kz.ad, et, yol: kz.yol, adres: h.url, s: pr, u };
+        if (kz.sy) kk.sy = kz.sy;                                   // PDF'in sayfa resimleri (belgeSayfala)
+        kaynak.push(kk);
       } else {
         const et = eba ? "EBA" : "Bağlantı";
         const no = kaynak.filter((q) => q.et === et).length + 1;
@@ -596,6 +612,16 @@ export async function paketKur(A, d, P, motor) {
     }
   }
   if (d.sayfalar[0].dosya.kapak) F.set("kapak.webp", d.sayfalar[0].dosya.kapak);
+  /* KİTAPTA ARA (v12, 9.12.2026): her yaprağın yazı satırları ve yerleri (% olarak) → arama.js;
+     kitap ilk aramada yükler, bulunan satırı sayfada parlatır */
+  {
+    const arama = {};
+    for (let k = 0; k < sira.length; k++) {
+      const n = sira[k], s = n && d.sayfalar[n - 1];
+      if (s && s.ara) arama[String(k + 1)] = s.ara;
+    }
+    if (Object.keys(arama).length) F.set("arama.js", enc.encode(js("KITAP_ARAMA", { v: 1, s: arama })));
+  }
   const klasorOzet = async (onek) => {
     const adlar = [...F.keys()].filter((a) => a.startsWith(onek + "/") && !a.slice(onek.length + 1).includes("/")).sort();
     let t = "";
@@ -695,6 +721,50 @@ return navigator.serviceWorker.register('kitap-sw.js',{scope:'./'}).then(functio
 </script>
 `;
 /* F: paketKur'un dosyaları. Sınırın altındaysa aynen döner. */
+/* ÖĞRETMENİN PDF'LERİ (v12, 9.12.2026) — Rauf: "pdf okuyucu sıkıntılı … önce açılsın, isterse indirir".
+   Tabletin / akıllı tahtanın PDF göstericisine güvenilmez: her PDF'in sayfaları kurulurken WebP'ye
+   çevrilir, gruplarda (kaynak/belge/sayfalar-N.pak) art arda; kitabın okuyucusu (kitapek.js) sayfa sayfa gösterir.
+   PDF'in kendisi de pakette kalır (İndir / Yeni sekmede aç). Bir işçi, PDF'ler sırayla. */
+export async function belgeSayfala(liste, haber = () => {}) {
+  /* dosya sayısı (DÖGEM 500) için PDF'lerin sayfaları ~16 MB'lık gruplarda: kaynak/belge/sayfalar-N.pak;
+     bir PDF'in sayfaları hep tek grupta (kitap Range'le okur, olmazsa grubu bir kez bütün indirir) */
+  const sonuc = new Map();
+  if (!liste.length) return sonuc;
+  const GRUP = 16 << 20, gruplar = [];
+  let g = null;
+  const w = new Worker(new URL("./isci.js?v=" + SURUM, import.meta.url), { type: "module" });
+  try {
+    await new Promise((ok, red) => { w.onmessage = (e) => { if (e.data.hazir) ok(); }; w.onerror = red; });
+    for (let i = 0; i < liste.length; i++) {
+      const kz = liste[i]; haber(i + 1, liste.length);
+      try {
+        const f = kz.dosyalar[0][1];
+        const pdf = f instanceof Blob ? f : f instanceof Tembel ? new Blob([await f.veri()]) : new Blob([f]);
+        const r = await new Promise((ok, red) => {
+          w.onmessage = (e) => { if (e.data.hazir) return; e.data.hata ? red(new Error(e.data.hata)) : ok(e.data.sonuc); };
+          w.postMessage({ tur: "belge", no: i + 1, pdf });
+        });
+        if (!r.sayfa.length) continue;
+        let boy = 0; for (const x of r.sayfa) boy += x.veri.length;
+        if (!g || (g.boy && g.boy + boy > GRUP)) { g = { yol: `kaynak/belge/sayfalar-${gruplar.length + 1}.pak`, parca: [], boy: 0, kz: [] }; gruplar.push(g); }
+        const sy = [];
+        for (const x of r.sayfa) { sy.push([g.boy, x.veri.length, x.w, x.h]); g.parca.push(x.veri); g.boy += x.veri.length; }
+        g.kz.push(kz); sonuc.set(kz.yol, { sy: { d: g.yol, s: sy }, grup: g });
+      } catch (h) { console.warn("belge sayfaları", kz.yol, h); }
+    }
+  } finally { w.terminate(); }
+  for (const G of gruplar) {
+    const pak = new Uint8Array(G.boy); let k = 0;
+    for (const p of G.parca) { pak.set(p, k); k += p.length; }
+    G.pak = pak; G.parca = null;
+  }
+  for (const [yol, v] of sonuc) {
+    const kz = liste.find((x) => x.yol === yol);
+    sonuc.set(yol, { sy: v.sy, dosyalar: [...kz.dosyalar, [v.grup.yol, v.grup.pak]] });
+  }
+  return sonuc;
+}
+
 /* SAYFA BAŞINA 2 DOSYA (9.12.2026, Rauf: "her sayfa beş dosya zorunlu mu"):
    küçük resimler (sayfa/k) çıkar — flip.js küçük resim olmadan da çalışır (veri.kucukYok);
    her sayfanın yazı katmanı (svg) ve 2K zemini (webp) yan yana ~4 MB'lık gruplara
