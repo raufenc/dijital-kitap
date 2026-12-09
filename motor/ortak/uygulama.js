@@ -228,7 +228,25 @@
       yukleniyorGoster('#pEtkinlik', 'Etkinlik açılıyor…');
       var fr = $('#etkinlikCerceve');
       fr.onload = function () { yukleniyorGizle('#pEtkinlik'); };
-      fr.src = k.yol;
+      /* 9.12.2026: 500 dosya sınırı için paketlenmiş etkinlik (pak/ + kitap-sw.js): yardımcı hazır olunca açılır;
+         bu tarayıcıda kurulamazsa etkinliğin internetteki (EBA) adresi gösterilir */
+      var paketli = window.KITAP_PAKET && (window.KITAP_PAKETLI || []).some(function (o) { return k.yol.indexOf(o) === 0; });
+      if (paketli) {
+        $('#etkinlikYeni').href = k.adres || k.yol;
+        var istek = fr.__istek = (fr.__istek || 0) + 1;
+        window.KITAP_PAKET.then(function (ok) {
+          if (fr.__istek !== istek) return;
+          if (ok) { fr.src = k.yol; return; }
+          yukleniyorGizle('#pEtkinlik');
+          fr.removeAttribute('src');
+          fr.srcdoc = '<div style="font:16px/1.5 system-ui,sans-serif;padding:32px;text-align:center;color:#333">' +
+            'Bu etkinlik bu tarayıcıda kitabın içinden açılamadı.' +
+            (k.adres ? '<br><br><a href="' + String(k.adres).replace(/"/g, '&quot;') + '" target="_blank" rel="noopener" style="display:inline-block;padding:10px 18px;background:#1f6feb;color:#fff;border-radius:8px;text-decoration:none">Etkinliği internetten aç</a>' : '') + '</div>';
+        });
+      } else {
+        fr.removeAttribute('srcdoc');
+        fr.src = k.yol;
+      }
       sesDurdur();
       return;
     }

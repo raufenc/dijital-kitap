@@ -1,10 +1,10 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=9";
-import { denetle } from "./denetim.js?v=9";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=9";
-import { etiketOku } from "./esle.js?v=9";
-import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=9";
-import { SURUM } from "./fabrika.js?v=9";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle } from "./fabrika.js?v=10";
+import { denetle } from "./denetim.js?v=10";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=10";
+import { etiketOku } from "./esle.js?v=10";
+import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=10";
+import { SURUM } from "./fabrika.js?v=10";
 surumAyarla(SURUM); hataYakala();
 kaydet("acilis", { ekran: `${screen.width}x${screen.height}`, dil: navigator.language, cekirdek: navigator.hardwareConcurrency || 0, bellek: navigator.deviceMemory || 0 });
 
@@ -262,15 +262,19 @@ async function kur() {
         ({ F, rapor } = await paketKur(A, { sayfalar: islenmis, malzeme: malzemeKaynak }, P, motor));
         d = await denetle({ F, rapor, an, havuz, haber });
       }
+      // 500 dosya sınırı: gerekirse etkinlik klasörleri tek dosyalara paketlenir (önizleme paketsiz F ile)
+      const pk = paketle(F, P);
+      const Fz = pk.F;
+      if (pk.paketlenen.length) { rapor.dosya = Fz.size; rapor.paketlenen = pk.paketlenen; }
       // öğretmen dosyası olan paket bellekte toplanmaz: kaydederken diske akıtılır
-      const akisli = [...F.values()].some((v) => !(v instanceof Uint8Array));
-      const zip = akisli ? null : zipYap(F);
+      const akisli = [...Fz.values()].some((v) => !(v instanceof Uint8Array));
+      const zip = akisli ? null : zipYap(Fz);
       { let bayt = 0, ogretmen = 0; for (const v of F.values()) { const b = v instanceof Uint8Array ? v.length : (v.size || 0); bayt += b; if (!(v instanceof Uint8Array)) ogretmen++; }
-        kaydet("paket", { kitap: A.ad, zip: P.kimlik + ".zip", ilk: P.ilk, son: P.son, kapak: !!P.kapak, dosya: F.size, ogretmenDosyasi: ogretmen, boyut: bayt, akisli,
+        kaydet("paket", { kitap: A.ad, zip: P.kimlik + ".zip", ilk: P.ilk, son: P.son, kapak: !!P.kapak, dosya: Fz.size, paketsiz: F.size, paketlenen: pk.paketlenen.length, ogretmenDosyasi: ogretmen, boyut: bayt, akisli,
           sure: Math.round((performance.now() - t0) / 1000), sorun: (d.sorun || []).slice(0, 20).map((x) => String(x).slice(0, 160)), karekod: [d.ozet.karekod_dogru, d.ozet.karekod_hatali] }); }
       durum(ek + "önizleme hazırlanıyor");
       await onizlemeYaz(P.kimlik, F);
-      sonucKarti(P, rapor, zip, d, A, F);
+      sonucKarti(P, rapor, zip, d, A, Fz);
     }
     cubuk(1);
     $("calisiyor").hidden = true;
@@ -331,6 +335,7 @@ function sonucKarti(P, rapor, zip, d, A, F) {
   const agir = bul.filter((b) => b[0]), hafif = bul.filter((b) => !b[0]);
   const kayip = Object.keys(rapor.okunamayan_karekod || {}).map((y) => +y - rapor.fark);
   if (kayip.length) hafif.push([false, `Şu sayfalarda karekoda benzeyen ama okunamayan bir şey var: ${kayip.join(", ")}. Bakmanızı öneririz.`]);
+  if (F.size > 500) hafif.push([false, `Bu zip'te ${sayi(F.size)} dosya var; DÖGEM 500'den fazla dosyalı paketi kabul etmeyebilir. "Her ünite ayrı dosya" seçeneğiyle yeniden hazırlayın.`]);
   const tur = agir.length ? "kotu" : hafif.length ? "dikkat" : "iyi";
   const div = document.createElement("article"); div.className = "sonuc " + tur;
   const ikon = tur === "kotu" ? "!" : tur === "dikkat" ? "i" : "";
@@ -344,7 +349,7 @@ function sonucKarti(P, rapor, zip, d, A, F) {
   div.querySelector(".sonuc-ust p").textContent = tur === "iyi" ? "Hazır. Bütün denetimlerden geçti." : tur === "dikkat" ? "Hazır. Birkaç yere bakmanızı öneririz." : "Bu dosya henüz yüklenmeye hazır değil.";
   const ozet = [`${sayi(o.sayfa)} sayfa`, `${sayi(o.karekod_dogru)} karekod düğmesi`, o.icindekiler_dogru ? `${sayi(o.icindekiler_dogru)} içindekiler bağlantısı` : null,
     A.uniteler.filter((u) => u.no > 0 && u.son >= P.ilk - A.fark && u.bas <= P.son - A.fark).length ? `${A.uniteler.filter((u) => u.no > 0 && u.son >= P.ilk - A.fark && u.bas <= P.son - A.fark).length} ünite` : null,
-    `${sayi(o.dosya)} dosya`, mb(zip ? zip.length : [...F.values()].reduce((t, v) => t + boyutu(v), 0))].filter(Boolean);
+    `${sayi(F.size)} dosya` + (rapor.paketlenen ? ` (${rapor.paketlenen.length} etkinlik tek dosyada)` : ""), mb(zip ? zip.length : [...F.values()].reduce((t, v) => t + boyutu(v), 0))].filter(Boolean);
   for (const t of ozet) { const li = document.createElement("li"); li.textContent = t; div.querySelector(".ozet").appendChild(li); }
   for (const [baslik, L] of [["Düzeltilmesi gerekenler", agir], ["Bakmanızı öneririz", hafif]]) {
     if (!L.length) continue;

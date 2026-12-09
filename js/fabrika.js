@@ -2,10 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=9";
-import { boyutu } from "./malzeme.js?v=9";
+import { svgTemizle } from "./svg.js?v=10";
+import { boyutu, Tembel } from "./malzeme.js?v=10";
 
-export const SURUM = "9";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "10";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -634,6 +634,109 @@ export async function paketKur(A, d, P, motor) {
   const kayip = {};
   for (const [n, y] of yaprak) { const q = d.sayfalar[n - 1].qrKayip || 0; if (q && !sayfa[String(y)]) kayip[y] = q; }
   return { F, rapor: { paket: P.kimlik, baslik: P.baslik, sayfa: toplam, katmansiz: yok, karekod: kaynak.length, sira, okunamayan_karekod: kayip, dosya: F.size, yaprak: Object.fromEntries(yaprak), fark } };
+}
+
+/* ------------------------------------------------------------ 500 dosya sınırı: etkinlik klasörlerini paketleme
+   DÖGEM paket başına ~500 dosya kabul ediyor. Öğretmenin HTML etkinlikleri (Storyline vb.) klasör başına onlarca
+   dosya: her biri tek bir pak/NNN.pak dosyasına art arda yazılır, yerleri pak/dizin.json'da. Kitap açılınca
+   kitap-sw.js (service worker) kurulur; etkinlik çerçevesinin istediği her dosyayı pak'tan parça okuyarak verir
+   (sunucu Range desteklemezse pak'ı bir kez bütün indirir). Tarayıcı izin vermezse etkinlik EBA adresinden açılır.
+   Ses, video ve belgeler paketlenmez (yeni sekmede de açılabilsinler). */
+export const DOSYA_SINIRI = 480;
+const KITAP_SW = `/* kitap-sw.js — paketlenmiş etkinlik dosyalarını pak/ içinden verir (Dijital Kitap Hazırlayıcı) */
+var TIP = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  json: 'application/json', xml: 'application/xml', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', vtt: 'text/vtt' };
+var dizin = null, tam = new Map();
+function dizinAl() {
+  if (!dizin) dizin = fetch(new URL('pak/dizin.json', self.registration.scope).href, { cache: 'no-cache' })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(function (e) { dizin = null; throw e; });
+  return dizin;
+}
+self.addEventListener('install', function (e) { self.skipWaiting(); e.waitUntil(dizinAl().catch(function () {})); });
+self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+function parca(pak, a, b) {
+  if (tam.has(pak)) return tam.get(pak).then(function (buf) { return buf.slice(a, b + 1); });
+  return fetch(pak, { headers: { Range: 'bytes=' + a + '-' + b } }).then(function (r) {
+    if (r.status === 206) return r.body;
+    if (!r.ok) throw new Error(r.status);
+    var p = r.arrayBuffer(); tam.set(pak, p);       // sunucu parça vermiyor: pak bir kez bütün iner
+    return p.then(function (buf) { return buf.slice(a, b + 1); });
+  });
+}
+self.addEventListener('fetch', function (e) {
+  var req = e.request; if (req.method !== 'GET') return;
+  var kok = new URL(self.registration.scope), u = new URL(req.url);
+  if (u.origin !== kok.origin || u.pathname.indexOf(kok.pathname) !== 0) return;
+  var yol; try { yol = decodeURIComponent(u.pathname.slice(kok.pathname.length)); } catch (h) { return; }
+  if (yol.indexOf('kaynak/') !== 0) return;
+  e.respondWith(dizinAl().then(function (d) {
+    var g = d.dosya[yol];
+    if (!g) return fetch(req);
+    var boy = g[2], s = 0, t = boy - 1, kismi = false, m = /bytes=(\\d*)-(\\d*)/.exec(req.headers.get('range') || '');
+    if (m && (m[1] || m[2])) {
+      kismi = true;
+      if (m[1]) { s = +m[1]; if (m[2]) t = Math.min(+m[2], boy - 1); } else s = Math.max(0, boy - +m[2]);
+      if (s > t) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + boy } });
+    }
+    var h = { 'Content-Type': TIP[(yol.split('.').pop() || '').toLowerCase()] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Content-Length': String(t - s + 1) };
+    if (kismi) h['Content-Range'] = 'bytes ' + s + '-' + t + '/' + boy;
+    return parca(new URL('pak/' + d.pak[g[0]], kok).href, g[1] + s, g[1] + t).then(function (govde) {
+      return new Response(govde, { status: kismi ? 206 : 200, headers: h });
+    });
+  }).catch(function () { return fetch(req); }));
+});
+`;
+const PAKET_BASLAT = (onekler) => `<script>/* paketlenmiş etkinlikler için service worker (kitap-sw.js) */
+window.KITAP_PAKETLI=${JSON.stringify(onekler)};
+window.KITAP_PAKET=(function(){try{if(!('serviceWorker' in navigator)||!window.isSecureContext)return Promise.resolve(false);
+return navigator.serviceWorker.register('kitap-sw.js',{scope:'./'}).then(function(){return Promise.race([navigator.serviceWorker.ready.then(function(){return true;}),new Promise(function(ok){setTimeout(function(){ok(false);},10000);})]);}).catch(function(){return false;});}catch(h){return Promise.resolve(false);}})();
+</script>
+`;
+/* F: paketKur'un dosyaları. Sınırın altındaysa aynen döner. */
+export function paketle(F, P, sinir = DOSYA_SINIRI) {
+  if (F.size <= sinir) return { F, paketlenen: [] };
+  const gruplar = new Map();
+  for (const ad of F.keys()) {
+    const m = ad.match(/^(kaynak\/etkinlik\/[^/]+\/)/);
+    if (m) { if (!gruplar.has(m[1])) gruplar.set(m[1], []); gruplar.get(m[1]).push(ad); }
+  }
+  const sirali = [...gruplar].filter(([, g]) => g.length > 1).sort((a, b) => b[1].length - a[1].length);
+  let sayi = F.size + 3;                         // + kitap-sw.js, pak/dizin.json, (dosyalar.js zaten var)
+  const secilen = [];
+  for (const [onek, g] of sirali) { if (sayi <= sinir) break; secilen.push([onek, g]); sayi -= g.length - 1; }
+  if (!secilen.length) return { F, paketlenen: [] };
+  const paketli = new Set(secilen.flatMap(([, g]) => g));
+  const F2 = new Map([...F].filter(([ad]) => !paketli.has(ad)));
+  const durum = { surum: 1, pak: [], dosya: {} };
+  secilen.forEach(([onek, g], j) => {
+    const ad = String(j + 1).padStart(3, "0") + ".pak";
+    durum.pak.push(ad);
+    const tahmin = g.reduce((t, a) => t + boyutu(F.get(a)), 0);
+    F2.set("pak/" + ad, new Tembel(tahmin, async () => {
+      const parcalar = []; let konum = 0;
+      for (const a of g.sort()) {
+        let v = F.get(a); if (v instanceof Tembel) v = await v.veri();
+        const b = v instanceof Blob ? v.size : (v.byteLength ?? v.length);
+        durum.dosya[a] = [j, konum, b]; konum += b; parcalar.push(v);
+      }
+      return new Blob(parcalar);
+    }));
+  });
+  // dizin, paklardan SONRA yazılır ("pak/001.pak" < "pak/dizin.json"): yerler paklar okunurken dolar
+  F2.set("pak/dizin.json", new Tembel(80 * paketli.size, async () => {
+    if (Object.keys(durum.dosya).length !== paketli.size) throw new Error("pak dizini eksik");
+    return enc.encode(JSON.stringify(durum));
+  }));
+  F2.set("kitap-sw.js", enc.encode(KITAP_SW));
+  const idx = new TextDecoder().decode(F.get("index.html"));
+  F2.set("index.html", enc.encode(idx.replace("</head>", PAKET_BASLAT(secilen.map(([o]) => o)) + "</head>")));
+  const dosyalar = [...F2.keys()].filter((a) => a !== "dosyalar.js" && a !== "imsmanifest.xml").sort();
+  F2.set("dosyalar.js", enc.encode(js("DOSYALAR", { dosyalar: dosyalar.map((f) => [f, boyutu(F2.get(f))]) })));
+  const bugun = new Date().toISOString().slice(0, 10);
+  F2.set("imsmanifest.xml", enc.encode(manifestYaz(P.kimlik + "-" + bugun.replace(/-/g, ""), P.baslik, dosyalar)));
+  return { F: F2, paketlenen: secilen.map(([o, g]) => [o, g.length]) };
 }
 
 export function zipYap(F) {
