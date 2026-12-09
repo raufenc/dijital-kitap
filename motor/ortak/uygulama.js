@@ -87,7 +87,7 @@
   var flip = new window.Flip($('#ayna'), {
     toplam: TOPLAM, oran: K.oran, rtl: RTL,
     gorselYolu: function (no) { return 'sayfa/' + ('00' + no).slice(-3) + (K.sayfaUz === 'jpg' ? '.jpg' : '.webp'); },   /* PDF KİTAP (13.11.2026): uzantı veri.js'ten (sayfaUz) */
-    kucukYolu: function (no) { return 'sayfa/k/' + ('00' + no).slice(-3) + (K.sayfaUz === 'jpg' ? '.jpg' : '.webp'); },
+    kucukYolu: K.kucukYok ? null : function (no) { return 'sayfa/k/' + ('00' + no).slice(-3) + (K.sayfaUz === 'jpg' ? '.jpg' : '.webp'); },
     katmanKur: katmanKur,
     degisti: degisti
   });

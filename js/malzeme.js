@@ -12,7 +12,7 @@
      zip yazılırken tek tek okunur.
    ============================================================ */
 import { unzipSync, deflateSync } from "../lib/fflate.js";
-import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=10";
+import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=11";
 
 export class Tembel {
   constructor(boyut, veri) { this.boyut = boyut; this.veri = veri; }   // veri(): Promise<Uint8Array|Blob>

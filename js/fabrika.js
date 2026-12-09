@@ -2,10 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=10";
-import { boyutu, Tembel } from "./malzeme.js?v=10";
+import { svgTemizle } from "./svg.js?v=11";
+import { boyutu, Tembel } from "./malzeme.js?v=11";
 
-export const SURUM = "10";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "11";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -695,7 +695,53 @@ return navigator.serviceWorker.register('kitap-sw.js',{scope:'./'}).then(functio
 </script>
 `;
 /* F: paketKur'un dosyaları. Sınırın altındaysa aynen döner. */
-export function paketle(F, P, sinir = DOSYA_SINIRI) {
+/* SAYFA BAŞINA 2 DOSYA (9.12.2026, Rauf: "her sayfa beş dosya zorunlu mu"):
+   küçük resimler (sayfa/k) çıkar — flip.js küçük resim olmadan da çalışır (veri.kucukYok);
+   her sayfanın yazı katmanı (svg) ve 2K zemini (webp) yan yana ~4 MB'lık gruplara
+   (katman/p/NN.pak) yazılır, yerleri veri.js metin.paket'te. kitapzoom.js sayfanın
+   parçasını Range ile alır (sunucu Range vermezse grubu bir kez bütün indirir).
+   Service worker gerekmez. Denetim bu adımdan ÖNCE, sayfa sayfa dosyalarla yapılır. */
+const GRUP_BOY = 4 << 20;
+const asUint8 = (v, ad) => { if (v instanceof Uint8Array) return v; if (v instanceof ArrayBuffer) return new Uint8Array(v); throw new Error(ad + ": katman baytları bellekte değil"); };
+function listeYaz(F, P) {
+  const dosyalar = [...F.keys()].filter((a) => a !== "dosyalar.js" && a !== "imsmanifest.xml").sort();
+  F.set("dosyalar.js", enc.encode(js("DOSYALAR", { dosyalar: dosyalar.map((f) => [f, boyutu(F.get(f))]) })));
+  const bugun = new Date().toISOString().slice(0, 10);
+  F.set("imsmanifest.xml", enc.encode(manifestYaz(P.kimlik + "-" + bugun.replace(/-/g, ""), P.baslik, dosyalar)));
+}
+export function katmanTopla(F, P) {
+  const KAT = /^katman\/(metin|zemin2k)\/(\d{3})\.(svg|webp)$/;
+  const svgler = [...F.keys()].filter((a) => /^katman\/metin\/\d{3}\.svg$/.test(a)).sort();
+  const F2 = new Map([...F].filter(([a]) => !a.startsWith("sayfa/k/") && !KAT.test(a)));
+  const dizin = { d: [], s: {} };
+  let grup = [], boy = 0;
+  const bitir = () => {
+    if (!grup.length) return;
+    const ad = "p/" + String(dizin.d.length + 1).padStart(2, "0") + ".pak", buf = new Uint8Array(boy);
+    let k = 0;
+    for (const [no, sv, zm] of grup) { buf.set(sv, k); buf.set(zm, k + sv.length); dizin.s[no] = [dizin.d.length, k, sv.length, zm.length]; k += sv.length + zm.length; }
+    F2.set("katman/" + ad, buf); dizin.d.push(ad); grup = []; boy = 0;
+  };
+  for (const a of svgler) {
+    const n = a.slice(13, 16), z = `katman/zemin2k/${n}.webp`;
+    if (!F.has(z)) throw new Error(z + " yok");
+    const sv = asUint8(F.get(a), a), zm = asUint8(F.get(z), z);
+    grup.push([String(+n), sv, zm]); boy += sv.length + zm.length;
+    if (boy >= GRUP_BOY) bitir();
+  }
+  bitir();
+  const vt = new TextDecoder().decode(F.get("veri.js")), i = vt.indexOf("window.KITAP_VERI=");
+  const veri = JSON.parse(vt.slice(i + 18, vt.lastIndexOf(";")));
+  veri.kucukYok = 1;
+  if (veri.metin && dizin.d.length) veri.metin.paket = dizin;
+  else if (dizin.d.length) throw new Error("katman var ama veri.js'te metin yok");
+  F2.set("veri.js", enc.encode(vt.slice(0, i) + js("KITAP_VERI", veri)));
+  listeYaz(F2, P);
+  return F2;
+}
+
+export function paketle(F0, P, sinir = DOSYA_SINIRI) {
+  const F = katmanTopla(F0, P);
   if (F.size <= sinir) return { F, paketlenen: [] };
   const gruplar = new Map();
   for (const ad of F.keys()) {
@@ -732,10 +778,7 @@ export function paketle(F, P, sinir = DOSYA_SINIRI) {
   F2.set("kitap-sw.js", enc.encode(KITAP_SW));
   const idx = new TextDecoder().decode(F.get("index.html"));
   F2.set("index.html", enc.encode(idx.replace("</head>", PAKET_BASLAT(secilen.map(([o]) => o)) + "</head>")));
-  const dosyalar = [...F2.keys()].filter((a) => a !== "dosyalar.js" && a !== "imsmanifest.xml").sort();
-  F2.set("dosyalar.js", enc.encode(js("DOSYALAR", { dosyalar: dosyalar.map((f) => [f, boyutu(F2.get(f))]) })));
-  const bugun = new Date().toISOString().slice(0, 10);
-  F2.set("imsmanifest.xml", enc.encode(manifestYaz(P.kimlik + "-" + bugun.replace(/-/g, ""), P.baslik, dosyalar)));
+  listeYaz(F2, P);
   return { F: F2, paketlenen: secilen.map(([o, g]) => [o, g.length]) };
 }
 

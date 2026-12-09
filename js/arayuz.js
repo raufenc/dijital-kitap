@@ -1,10 +1,10 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle } from "./fabrika.js?v=10";
-import { denetle } from "./denetim.js?v=10";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=10";
-import { etiketOku } from "./esle.js?v=10";
-import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=10";
-import { SURUM } from "./fabrika.js?v=10";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle } from "./fabrika.js?v=11";
+import { denetle } from "./denetim.js?v=11";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=11";
+import { etiketOku } from "./esle.js?v=11";
+import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=11";
+import { SURUM } from "./fabrika.js?v=11";
 surumAyarla(SURUM); hataYakala();
 kaydet("acilis", { ekran: `${screen.width}x${screen.height}`, dil: navigator.language, cekirdek: navigator.hardwareConcurrency || 0, bellek: navigator.deviceMemory || 0 });
 
@@ -175,7 +175,7 @@ function ayarlar() {
   A.uniteler = U.length ? U : [{ no: 0, ad: A.ad, bas: 1, son: A.sonBasili }];
   return A;
 }
-const tahminiDosya = (P) => 4 * (P.son - P.ilk + 2) + 26;
+const tahminiDosya = (P) => { const n = P.son - P.ilk + 2; return n + Math.ceil(n / 8) + 26; };   /* sayfa + katman grupları (katmanTopla) + çekirdek */
 function paketSecenekleri(ilk = false) {
   if (!an) return;
   const A = ayarlar();
@@ -265,7 +265,7 @@ async function kur() {
       // 500 dosya sınırı: gerekirse etkinlik klasörleri tek dosyalara paketlenir (önizleme paketsiz F ile)
       const pk = paketle(F, P);
       const Fz = pk.F;
-      if (pk.paketlenen.length) { rapor.dosya = Fz.size; rapor.paketlenen = pk.paketlenen; }
+      rapor.dosya = Fz.size; if (pk.paketlenen.length) rapor.paketlenen = pk.paketlenen;
       // öğretmen dosyası olan paket bellekte toplanmaz: kaydederken diske akıtılır
       const akisli = [...Fz.values()].some((v) => !(v instanceof Uint8Array));
       const zip = akisli ? null : zipYap(Fz);

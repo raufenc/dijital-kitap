@@ -3503,6 +3503,39 @@
          zemini 2K'ya yükseltilir; 2K gelmezse bugünkü zemin kalır. */
       var K2 = M.k2 ? '?v=' + M.k2 : '';
       function adres(kls, no, uz) { if (M.tek2k && kls === 'zemin') kls = 'zemin2k'; return M.kok + kls + '/' + ('00' + no).slice(-3) + uz + (kls === 'zemin2k' ? K2 : ek); }
+      /* GRUP DOSYASI (9.12.2026): metin.paket varsa yazı + 2K zemin sayfa sayfa değil
+         katman/p/NN.pak içinde art arda (DÖGEM 500 dosya sınırı). Sayfanın parçası Range
+         ile alınır; sunucu Range vermezse (200) grup bir kez bütün iner, bellekte kalır.
+         Bir gruba istekler sırayla gider: Range yoksa aynı grup iki kez inmesin. */
+      var PK = M.paket || null, pakSira = {}, pakTum = {}, parca = {};
+      function pakParca(no) {
+        if (parca[no]) return parca[no];
+        var g = PK.s[String(no)];
+        if (!g) return Promise.reject(new Error('yok'));
+        var b = g[0], a = g[1], n = g[2] + g[3], yol = M.kok + PK.d[b] + ek;
+        function dilim(buf, o) {
+          return {
+            yazi: URL.createObjectURL(new Blob([buf.slice(o, o + g[2])], { type: 'image/svg+xml' })),
+            zemin: URL.createObjectURL(new Blob([buf.slice(o + g[2], o + n)], { type: 'image/webp' }))
+          };
+        }
+        var is = (pakSira[b] || Promise.resolve()).then(function () {
+          if (pakTum[b]) return dilim(pakTum[b], a);
+          return fetch(yol, { headers: { Range: 'bytes=' + a + '-' + (a + n - 1) } }).then(function (r) {
+            if (!r.ok) throw new Error('pak ' + r.status);
+            var cr = r.headers.get('Content-Range') || '';
+            return r.arrayBuffer().then(function (buf) {
+              if (r.status === 206 && cr.indexOf('bytes ' + a + '-') === 0 && buf.byteLength >= n) return dilim(buf, 0);
+              if (r.status === 200 && buf.byteLength >= a + n) { pakTum[b] = buf; return dilim(buf, a); }
+              throw new Error('pak parçası eksik');
+            });
+          });
+        });
+        pakSira[b] = is.catch(function () { });
+        parca[no] = is;
+        is.catch(function () { delete parca[no]; });
+        return is;
+      }
       function zeminUrl(src) { return 'url("' + src.replace(/["\\]/g, '\\$&') + '")'; }
       function ikiK(yuz) {                                  /* ekranda 1152'den büyük mü çiziliyor (dönüşsüz en × büyütme × piksel oranı) */
         if (!M.k2 || !yuz) return false;
@@ -3553,12 +3586,18 @@
           gelmedi();
         };
         yazi.onerror = gelmedi;
+        if (PK) {                                             /* grup dosyasından (zemin hep 2K) */
+          kac = 2;
+          zemin.onerror = gelmedi;
+          pakParca(no).then(function (p) { zemin.src = p.zemin; yazi.src = p.yazi; }, gelmedi);
+          return;
+        }
         zemin.src = adres(kac === 2 ? 'zemin2k' : 'zemin', no, '.webp');
         yazi.src = adres('metin', no, '.svg');
       }
       /* katmanlı açık sayfanın zemini 2K'ya (büyütünce, pencere büyüyünce, sayfa açılınca) */
       function yukselt(yuz) {
-        if (!M.k2 || !yuz || !yuz.dataset || yuz.dataset.metin !== '1' || yuz.dataset.zemin !== '1' || !ikiK(yuz)) return;
+        if (PK || !M.k2 || !yuz || !yuz.dataset || yuz.dataset.metin !== '1' || yuz.dataset.zemin !== '1' || !ikiK(yuz)) return;
         var no = basili(yuz), img = yuz.querySelector('img'), z2 = new Image();
         if (!img || !no || yok[no]) return;
         yuz.dataset.zemin = 'y';
