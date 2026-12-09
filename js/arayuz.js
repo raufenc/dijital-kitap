@@ -1,8 +1,8 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=6";
-import { denetle } from "./denetim.js?v=6";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=6";
-import { etiketOku } from "./esle.js?v=6";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=7";
+import { denetle } from "./denetim.js?v=7";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=7";
+import { etiketOku } from "./esle.js?v=7";
 
 const CLAUDE_ADRES = "https://raufenc.com/api/kitap-esle/";
 let malzeme = null, secimler = null;   // öğretmenin klasörü: Map(yol → File); son onaylanan eşleşme: Map(karekod → yol)
@@ -166,7 +166,10 @@ function paketSecenekleri(ilk = false) {
   /* 9.12.2026: DÖGEM 1811 dosyalık paketi kabul etti; 500 artık sınır değil, yalnız bilgi */
   $("butunNot").textContent = `Tek zip dosyası · yaklaşık ${sayi(tahminiDosya(butun))} dosya`;
   $("butunNot").className = "";
-  $("uniteNot").textContent = uL.length ? `${uL.length} ayrı zip dosyası` : "Önce ünite ekleyin";
+  const bs = (n) => (n <= A.fark ? "kapak" : `s. ${n - A.fark}`);
+  $("uniteNot").textContent = uL.length
+    ? `${uL.length} ayrı zip dosyası: ` + uL.map((P, k) => `${k + 1}. ${bs(P.ilk)}–${k === uL.length - 1 ? "son" : P.son - A.fark}`).join(" · ")
+    : "Önce ünite ekleyin";
   $("uniteNot").className = "";
   if (ilk || (ru.checked && ru.disabled) || (!rb.checked && !ru.checked)) rb.checked = true;
 }
@@ -208,7 +211,7 @@ async function kur() {
       durum("Dosyalarınız hazırlanıyor");
       malzemeKaynak = new Map();
       const kullanilan = new Set(), onbellek = new Map();
-      const kapsar = (n) => L.some((P) => P.ilk - 1 <= n && n <= P.son);   // hazırlanacak paketlerin sayfaları (çift sayfa için bir önceki de)
+      const kapsar = (n) => L.some((P) => (P.ilk - 1 <= n && n <= P.son) || (P.kapak && n === 1));   // hazırlanacak paketlerin sayfaları (çift sayfa için bir önceki de)
       for (const k of K) {
         const y = secim.get(k.id); if (!y || !kapsar(k.n)) continue;
         if (!onbellek.has(y)) onbellek.set(y, await kaynakHazirla(y, malzeme, kullanilan).catch((h) => { console.warn(y, h); return null; }));

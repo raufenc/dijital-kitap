@@ -2,10 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=6";
-import { boyutu } from "./malzeme.js?v=6";
+import { svgTemizle } from "./svg.js?v=7";
+import { boyutu } from "./malzeme.js?v=7";
 
-export const SURUM = "6";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "7";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -389,12 +389,16 @@ async function beyaz(ornek) {
 /* P: {kimlik, baslik, ilk, son, parca} — ilk/son sanal sayfa sırası (1'den). Dönüş: {F: Map(yol → bayt), rapor} */
 export async function paketKur(A, d, P, motor) {
   let { ilk, son } = P;
-  const sira = []; for (let n = ilk; n <= son; n++) sira.push(n);
+  const sira = [];
+  if (P.kapak && ilk > 1) sira.push(1);               // ara ünite dosyası: önce kitabın kapağı
+  for (let n = ilk; n <= son; n++) sira.push(n);
   let atilan = 0;
   // çift sayfa basılı kitaptaki gibi eşleşsin: (yaprak − basılı) çift olmalı
-  if (((A.fark - (ilk - 1)) % 2 + 2) % 2) {
-    const bos = sira.filter((n) => n > 1 && n <= Math.min(12, ilk + 11) && d.sayfalar[n - 1].bos);
+  const n0 = sira.find((n) => n > A.fark);
+  if (n0 && ((sira.indexOf(n0) + 1 - (n0 - A.fark)) % 2 + 2) % 2) {
+    const bos = sira.filter((n) => n > 1 && n >= ilk && n <= Math.min(12, ilk + 11) && d.sayfalar[n - 1].bos);
     if (bos.length) { atilan = bos[bos.length - 1]; sira.splice(sira.indexOf(atilan), 1); }
+    else if (P.kapak && ilk > 1) sira.splice(1, 0, 0);   // kapaktan sonra boş sayfa
     else if (ilk > 1) sira.unshift(ilk - 1);
     else sira.splice(1, 0, 0);
   }
@@ -506,9 +510,17 @@ export function paketler(A, N, secim) {
   const baslik = A.baslik || A.ad;
   const L = [];
   if (secim.butun) L.push({ kimlik, baslik, ilk: 1, son: N });
-  if (secim.uniteler) A.uniteler.filter((u) => u.no > 0).forEach((u, k) => L.push({
-    kimlik: kimlik + "-" + kisaAd(`${u.no}. Ünite`), baslik: `${baslik} — ${u.no}. Ünite`,
-    ilk: secim.kapaktan ? 1 : u.bas + A.fark, son: u.son + A.fark, parca: `${u.no}. Ünite`,
-  }));
+  // ünite ünite: her sayfa bir dosyaya girer. İlk dosya kapak ve ön sayfalarla başlar, son dosya
+  // kitabın sonuna (sözlük, cevap anahtarı…) kadar gider; aradakilerin başına yalnız kapak konur.
+  if (secim.uniteler) {
+    const U = A.uniteler.filter((u) => u.no > 0);
+    U.forEach((u, k) => L.push({
+      kimlik: kimlik + "-" + kisaAd(`${u.no}. Ünite`), baslik: `${baslik} — ${u.no}. Ünite`,
+      ilk: k === 0 ? 1 : u.bas + A.fark,
+      son: k === U.length - 1 ? N : Math.min(N, U[k + 1].bas + A.fark - 1),
+      kapak: k > 0 && secim.kapaktan !== false && A.fark >= 1,   // kapak numarasız sayfaysa
+      parca: `${u.no}. Ünite`,
+    }));
+  }
   return L;
 }
