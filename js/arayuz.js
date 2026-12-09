@@ -1,8 +1,8 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=7";
-import { denetle } from "./denetim.js?v=7";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=7";
-import { etiketOku } from "./esle.js?v=7";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=8";
+import { denetle } from "./denetim.js?v=8";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=8";
+import { etiketOku } from "./esle.js?v=8";
 
 const CLAUDE_ADRES = "https://raufenc.com/api/kitap-esle/";
 let malzeme = null, secimler = null;   // öğretmenin klasörü: Map(yol → File); son onaylanan eşleşme: Map(karekod → yol)
@@ -444,23 +444,38 @@ function eslesmeSor(K) {
       const b = bosSorulacak(); if (!b.length) return;
       const sifre = $("esSifre").value.trim();
       if (!sifre) { $("esClaudeDurum").textContent = "Şifreyi yazın."; $("esSifre").focus(); return; }
-      const kullanilan = new Set([...sec.values()].filter(Boolean));
+      // Claude'a kısa kimlik (k1, k2 …) gider; uzun karekod kimliği (sayfa|adres) yolda kırpılıyordu
+      const kisa = new Map(b.map((k, i) => ["k" + (i + 1), k]));
+      // yol karşılaştırması: Mac'te Türkçe harf iki biçimde yazılabilir (NFC/NFD), sondaki / ve büyük-küçük harf
+      const nrm = (y) => String(y || "").normalize("NFC").trim().replace(/\/+$/, "").toLocaleLowerCase("tr");
+      const yolu = new Map(aday.map((y) => [nrm(y), y]));
+      const adi = new Map(); for (const y of aday) { const a = nrm(y).split("/").pop(); adi.set(a, adi.has(a) ? null : y); }
+      const bul = (d) => yolu.get(nrm(d)) || adi.get(nrm(d).split("/").pop()) || null;
       $("esSor").disabled = true; $("esClaudeDurum").textContent = "Claude dosya adlarına bakıyor (yarım dakika kadar)…";
       try {
-        const j = await claudeSor({ adres: CLAUDE_ADRES, sifre, kitap: an.A.ad, yon: an.A.yon, karekodlar: b, dosyalar: aday.filter((y) => !kullanilan.has(y)) });
+        const j = await claudeSor({
+          adres: CLAUDE_ADRES, sifre, kitap: an.A.ad, yon: an.A.yon,
+          karekodlar: [...kisa].map(([id, k]) => ({ id, sayfa: k.sayfa, etiket: k.etiket, adres: k.adres, aday: secenek(k).slice(0, 3).join(" ; ") })),
+          dosyalar: aday,                                    // hepsi: kuralların başka karekoda verdiği dosya da görünsün
+        });
         try { localStorage.setItem("kitapClaudeSifre", sifre); } catch (_) {}
-        let n = 0;
+        let n = 0; const bulamadi = [];
         for (const e of j.eslesmeler || []) {
-          if (!e.dosya || !aday.includes(e.dosya) || !sec.has(e.karekod) || sec.get(e.karekod) || kullanilan.has(e.dosya)) continue;
-          sec.set(e.karekod, e.dosya); renk.set(e.karekod, "claude"); kullanilan.add(e.dosya); n++;
-          const se = satir.get(e.karekod).querySelector("select");
-          if (![...se.options].some((o) => o.value === e.dosya)) { const o = new Option(kisaYol(e.dosya), e.dosya); o.title = e.dosya; se.add(o, 1); }
-          se.value = e.dosya; boya(e.karekod);
+          const k = kisa.get(String(e.karekod || "").trim()); if (!k || sec.get(k.id)) continue;
+          const y = e.dosya ? bul(e.dosya) : null;
+          if (!y) { bulamadi.push(k); satir.get(k.id).title = "Claude: " + (e.neden || "uygun dosya yok"); continue; }
+          sec.set(k.id, y); renk.set(k.id, "claude"); n++;
+          const li = satir.get(k.id), se = li.querySelector("select");
+          li.title = "Claude: " + (e.neden || "");
+          if (![...se.options].some((o) => o.value === y)) { const o = new Option(kisaYol(y), y); o.title = y; se.add(o, 1); }
+          se.value = y; boya(k.id);
         }
-        $("esClaudeDurum").textContent = n ? `Claude ${sayi(n)} öneri yaptı (mor işaretli). Lütfen bakın.` : "Claude da uygun dosya bulamadı.";
+        $("esClaudeDurum").textContent = n
+          ? `Claude ${sayi(n)} öneri yaptı (mor işaretli). Lütfen bakın.` + (bulamadi.length ? ` ${sayi(bulamadi.length)} karekod için dosya bulamadı.` : "")
+          : "Claude da uygun dosya bulamadı.";
         ozet(); if (!n) $("esClaude").hidden = false;
       } catch (h) {
-        $("esClaudeDurum").textContent = h.kod === "sifre" ? "Şifre yanlış." : h.kod === "cok_sik" ? "Çok sık soruldu; bir dakika sonra yeniden deneyin." : h.kod === "kapali" ? "Claude yardımı şu an kapalı." : "Claude'a ulaşılamadı. İnternet bağlantınızı denetleyin.";
+        $("esClaudeDurum").textContent = h.kod === "sifre" ? "Şifre yanlış." : h.kod === "cok_sik" ? "Çok sık soruldu; bir dakika sonra yeniden deneyin." : h.kod === "kapali" ? "Claude yardımı şu an kapalı." : h.kod === "cok_buyuk" ? "Klasörde çok fazla dosya var; Claude'a sorulamadı." : "Claude'a ulaşılamadı. İnternet bağlantınızı denetleyin.";
       } finally { $("esSor").disabled = false; }
     };
     $("esOnay").onclick = () => { secimler = new Map(sec); $("eslesme").hidden = true; bitti(sec); };

@@ -1,7 +1,7 @@
 /* DÖGEM Flipbook Fabrikası — tarayıcı içi denetim (M1'deki dogrula.py'nin karşılığı).
    Paketi teslimden önce PDF'e karşı sınar: dosyalar, sayfa görüntüsü, yazı katmanı, basılı sayfa no,
    karekod düğmeleri, içindekiler bağlantıları. Sonuç: {ozet, sorun[], sayfalar[], kontrol (canvas)} */
-import { no3 } from "./fabrika.js?v=7";
+import { no3 } from "./fabrika.js?v=8";
 
 export const SINIR = 500;   // DÖGEM'in paket başına dosya sınırı (Aralık 2026)
 const dec = new TextDecoder();
