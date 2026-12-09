@@ -774,7 +774,7 @@
 
   /* sitenin Firebase ayarı (hesap/auth.js ile aynı; web anahtarı gizli değil) */
   var AYAR = {
-    apiKey: 'AIzaSyBGIQPJ_Bjm5I3-QmrrGpLR5MqmG3S5F8w',
+    apiKey: '',
     authDomain: 'kidefarapca-98f9c.firebaseapp.com',
     projectId: 'kidefarapca-98f9c',
     storageBucket: 'kidefarapca-98f9c.firebasestorage.app',
