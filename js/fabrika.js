@@ -450,10 +450,10 @@ function yakinYazi(h, satirlar, olcu) {
 let motorOnbellek = null;
 export async function motorYukle() {
   if (motorOnbellek) return motorOnbellek;
-  const liste = (await (await fetch(new URL("liste.txt", MOTOR_KOK))).text()).split("\n").map((s) => s.trim()).filter(Boolean);
+  const liste = (await (await fetch(new URL("liste.txt?v=" + SURUM, MOTOR_KOK))).text()).split("\n").map((s) => s.trim()).filter(Boolean);
   const dosya = new Map();
-  await Promise.all(liste.map(async (ad) => dosya.set(ad, new Uint8Array(await (await fetch(new URL("ortak/" + ad, MOTOR_KOK))).arrayBuffer()))));
-  const sablon = await (await fetch(new URL("sablon.html", MOTOR_KOK))).text();
+  await Promise.all(liste.map(async (ad) => dosya.set(ad, new Uint8Array(await (await fetch(new URL("ortak/" + ad + "?v=" + SURUM, MOTOR_KOK))).arrayBuffer()))));
+  const sablon = await (await fetch(new URL("sablon.html?v=" + SURUM, MOTOR_KOK))).text();
   return (motorOnbellek = { dosya, sablon });
 }
 
