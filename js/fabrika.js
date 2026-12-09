@@ -1,0 +1,458 @@
+/* DÖGEM Flipbook Fabrikası — tarayıcı sürümü, ana akış.
+   M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
+   sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
+import { zipSync } from "../lib/fflate.js";
+import { svgTemizle } from "./svg.js?v=4";
+
+export const SURUM = "4";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+const MOTOR_KOK = new URL("../motor/", import.meta.url);
+const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
+const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
+  "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9" };
+const rakam = (s) => s.replace(/[٠-٩۰-۹]/g, (c) => RAKAM[c]);
+const enc = new TextEncoder();
+const KUCUK = new Set(["ve", "ile", "ya", "da", "de", "ki", "veya", "için"]);
+export const no3 = (n) => String(n).padStart(3, "0");
+const yuvarla = (v, b) => { const k = 10 ** b; return Math.round(v * k) / k; };
+
+export function kisaAd(s) {
+  s = s.replace(/ı/g, "i").replace(/İ/g, "I").normalize("NFKD").replace(/[^\x00-\x7f]/g, "");
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "kitap";
+}
+
+async function ozet(veri, n = 8) {
+  const b = typeof veri === "string" ? enc.encode(veri) : veri;
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", b));
+  return [...h].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, n);
+}
+const js = (ad, veri) => `window.${ad}=` + JSON.stringify(veri) + ";\n";
+
+/* ------------------------------------------------------------ işçi havuzu */
+/* işçi sayısı: çekirdek sayısı ve PDF boyu (her işçi PDF'i kendi belleğine açar) */
+export function isciSayisi(bayt) {
+  const cekirdek = Math.max(1, (navigator.hardwareConcurrency || 4) - 1);
+  const bellek = Math.max(1, Math.floor(1200e6 / Math.max(1, bayt * 2.5)));
+  return Math.max(1, Math.min(4, cekirdek, bellek));
+}
+
+export class Havuz {
+  constructor(adet) {
+    this.isciler = []; this.bos = []; this.sira = []; this.no = 0; this.bekleyen = new Map(); this.hazir = [];
+    for (let k = 0; k < adet; k++) {
+      const w = new Worker(new URL("./isci.js?v=" + SURUM, import.meta.url), { type: "module" });
+      let hazirOl; this.hazir.push(new Promise((ok) => (hazirOl = ok)));
+      w.onmessage = (e) => {
+        if (e.data.hazir) { hazirOl(); return; }   // işçi modülü yüklendi (öncesinde gelen mesaj kaybolur)
+        const b = this.bekleyen.get(e.data.no); this.bekleyen.delete(e.data.no);
+        this.bos.push(w); this.devam();
+        e.data.hata ? b.red(new Error(e.data.hata)) : b.ok(e.data);
+      };
+      w.onerror = (e) => { console.error(e); };
+      this.isciler.push(w);
+    }
+  }
+  /* her işçi PDF'in kendi kopyasını açar */
+  async ac(pdf) {
+    await Promise.all(this.hazir);
+    const ilk = await Promise.all(this.isciler.map((w, k) => new Promise((ok, red) => {
+      const no = ++this.no; this.bekleyen.set(no, { ok, red });
+      w.postMessage({ tur: "ac", no, pdf: pdf instanceof Blob ? pdf : pdf.slice(), ozet: k === 0 });
+    })));
+    this.bos = [...this.isciler];
+    return ilk[0];
+  }
+  is(m, aktar = []) {
+    return new Promise((ok, red) => { this.sira.push({ m, aktar, ok, red }); this.devam(); });
+  }
+  devam() {
+    while (this.bos.length && this.sira.length) {
+      const w = this.bos.shift(), g = this.sira.shift();
+      const no = ++this.no; this.bekleyen.set(no, g); g.m.no = no;
+      w.postMessage(g.m, g.aktar);
+    }
+  }
+  kapat() { this.isciler.forEach((w) => w.terminate()); }
+}
+
+/* ------------------------------------------------------------ 1. analiz */
+function enSik(dizi) {
+  const say = new Map(); let en = null, n = 0;
+  for (const d of dizi) { const k = JSON.stringify(d); const v = (say.get(k) || 0) + 1; say.set(k, v); if (v > n) { n = v; en = d; } }
+  return [en, n];
+}
+
+/* satırları 2 pt'lik şeritlerde birleştir (fabrika.py'deki kelime şeritleri) */
+function seritler(satirlar) {
+  const s = new Map();
+  for (const l of satirlar) {
+    const k = Math.round((l.y0 + l.y1) / 4);
+    if (!s.has(k)) s.set(k, []);
+    s.get(k).push(l);
+  }
+  return [...s.keys()].sort((a, b) => a - b).map((k) => s.get(k).sort((a, b) => a.x0 - b.x0));
+}
+
+function basiliFark(sayfaSatir) {
+  const say = new Map(); let bakilan = 0;
+  sayfaSatir.forEach((L, i) => {
+    const h = L.h, aday = new Set();
+    for (const l of L.satirlar) {
+      if (l.y1 < h * 0.09 || l.y0 > h * 0.91) {
+        for (let w of l.t.split(/\s+/)) {
+          w = rakam(w.replace(/\p{M}/gu, "")).replace(/^[.\-–— ]+|[.\-–— ]+$/g, "");
+          if (/^\d+$/.test(w) && +w > 0 && +w < 2000) aday.add(i + 1 - +w);
+        }
+      }
+    }
+    bakilan++;
+    aday.forEach((f) => say.set(f, (say.get(f) || 0) + 1));
+  });
+  let en = null, n = 0;
+  for (const [f, v] of say) if (v > n) { n = v; en = f; }
+  return en !== null && n >= 0.3 * bakilan ? en : null;
+}
+
+function icindekilerOku(sayfaSatir, fark, N) {
+  const sonuc = {}, konular = [];
+  for (let i = 0; i < Math.min(16, sayfaSatir.length); i++) {
+    const { w: W, h: H, satirlar } = sayfaSatir[i];
+    const girdiler = [];
+    for (const ws of seritler(satirlar)) {
+      const metin = ws.map((w) => w.t.trim()).filter(Boolean).join(" ");
+      const m = rakam(metin).match(/^(.*?[^.\s])\s*[.…·]{4,}\s*(\d{1,4})$/);
+      if (!m) continue;
+      const ad = m[1].replace(/[.…·]{2,}.*$/, "").trim();
+      if (!ad) continue;
+      const x0 = Math.min(...ws.map((w) => w.x0));
+      girdiler.push({ x1: yuvarla(100 * x0 / W, 1), y1: yuvarla(100 * Math.min(...ws.map((w) => w.y0)) / H, 1),
+        x2: yuvarla(100 * Math.max(...ws.map((w) => w.x1)) / W, 1), y2: yuvarla(100 * Math.max(...ws.map((w) => w.y1)) / H, 1),
+        s: +m[2], ad, _x: x0 });
+    }
+    if (girdiler.length >= 4) {
+      const sol = Math.min(...girdiler.map((g) => g._x));
+      for (const g of girdiler) {
+        if (g._x - sol < 6 && g.s + fark > 0 && g.s + fark <= N && g.s + fark > i + 1) konular.push({ ad: g.ad, s: g.s });
+        delete g._x;
+      }
+      sonuc[i + 1] = girdiler;
+    }
+  }
+  return { sonuc, konular };
+}
+
+/* ünite önerisi: önce PDF'in yer imleri, yoksa içindekiler sayfasında "ÜNİTE" geçen ya da
+   numarası 1'e dönen başlıklar. Kullanıcı arayüzde düzeltir. */
+/* Arapça kitaplarda içindekiler okunamaz (harekeler, ters glifler): her ünite "مدخل الوحدة" (ünite girişi) sayfasıyla açılır */
+const harekesiz = (t) => t.normalize("NFKC").replace(/[\p{M}\u0640\uFFFD]/gu, "");
+function arapcaUnite(A, ozetSatir, N) {
+  const sat = (k) => (ozetSatir[k] ? ozetSatir[k].satirlar.map((l) => harekesiz(l.t).trim()).filter(Boolean) : []);
+  const giris = [];
+  for (let k = 0; k < N; k++) if (sat(k).some((t) => /مدخل\s*ال\s*وحدة/.test(t)) && sat(k + 1).some((t) => /ال\s*وحدة/.test(t))) giris.push(k);  // ardındaki sayfa ünite başlığı taşır; "nasıl kullanılır" örneği elenir
+  if (giris.length < 2) return null;
+  const U = giris.map((k, j) => {
+    // girişin karşı sayfası (dersler / kavramlar listesi) ünitenin ilk sayfasıdır
+    const bas0 = k > 0 && sat(k - 1).some((t) => /المفاهيم|الدرس/.test(t)) ? k - 1 : k;
+    const ad = (sat(k + 1).find((t) => /\p{L}{2}/u.test(t) && !/الوحدة|^\d+$/.test(t)) || "").replace(/\s+/g, " ");
+    return { no: j + 1, ad: ad || `${j + 1}. Ünite`, bas: bas0 + 1 - A.fark };
+  });
+  // son ünite: sözlük, kaynaklar ya da cevap anahtarından bir önceki sayfada biter
+  let son = N;
+  for (let k = giris[giris.length - 1] + 1; k < N; k++)
+    if (sat(k).slice(0, 4).some((t) => /^(القاموس|المعجم|المراجع|مفتاح الأجوبة|مفتاح األجوبة)$/.test(t))) { son = k; break; }
+  U.forEach((u, j) => (u.son = j + 1 < U.length ? U[j + 1].bas - 1 : son - A.fark));
+  return U;
+}
+
+function uniteOner(A, ozetSatir, icindekiler, N, cikis) {
+  if (cikis && cikis.length) {
+    const bir = cikis.filter((o) => o.page >= 0);
+    if (bir.length) return bir.map((o, k) => ({ no: k + 1, ad: o.title.trim(),
+      bas: o.page + 1 - A.fark, son: (k + 1 < bir.length ? bir[k + 1].page : N) - A.fark }));
+  }
+  // içindekiler girdileri basılı sayfa sırasıyla; "1." ile başlayan her girdi yeni ünitenin ilk dersi
+  const girdi = Object.values(icindekiler).flat().sort((a, b) => a.s - b.s);
+  const baslar = [];
+  for (const g of girdi) if (/^1\s*[.)]\s/.test(g.ad)) baslar.push(g);
+  if (baslar.length < 2) return arapcaUnite(A, ozetSatir, N) || [{ no: 0, ad: A.ad, bas: 1, son: A.sonBasili }];
+  const U = baslar.map((g, k) => {
+    // ünite kapağı çoğu kitapta ilk dersin bir önceki sayfasında: orada "ÜNİTE" yazıyorsa oradan başla
+    const onceki = ozetSatir[g.s + A.fark - 2];
+    const kapak = onceki && /Ü\s*N\s*İ\s*T\s*E|ÜNİTE|Ünite|الوحدة/.test(onceki.satirlar.map((l) => l.t).join(" "));
+    const bas = kapak ? g.s - 1 : g.s;
+    let ad = "";
+    if (kapak) {
+      const buyuk = onceki.satirlar.map((l) => l.t.trim())
+        .filter((t) => t.length > 3 && t === t.toLocaleUpperCase("tr") && /\p{L}{3}/u.test(t) && !/ÜNİTE/.test(t));
+      if (buyuk.length) ad = buyuk.slice(0, 2).join(" ").toLocaleLowerCase("tr").replace(/(^|\s)(\p{L}+)/gu, (m, a, w) => a + (KUCUK.has(w) && a ? w : w[0].toLocaleUpperCase("tr") + w.slice(1)));
+    }
+    return { no: k + 1, ad: ad || `${k + 1}. Ünite`, bas };
+  });
+  // ünitenin sonu: bir sonrakinin başından bir önce; sonuncu için ölçme-değerlendirme sonrası içindekilerdeki son girdi
+  const sonGirdi = girdi.filter((g) => g.s >= U[U.length - 1].bas);
+  U.forEach((u, k) => {
+    if (k + 1 < U.length) u.son = U[k + 1].bas - 1;
+    else {
+      const sonraki = sonGirdi.find((g, j) => j > 0 && !/^\d/.test(g.ad) && !/Ölçme|Değerlendirme|تقويم|اختبار/i.test(g.ad) && g.s > u.bas + 2);
+      u.son = sonraki ? sonraki.s - 1 : A.sonBasili;
+    }
+  });
+  return U;
+}
+
+export async function analiz(pdf, havuz, haber = () => {}, yonZorla = null) {
+  haber("PDF açılıyor");
+  const ac = await havuz.ac(pdf);
+  const N0 = ac.N, sf = ac.sayfalar;
+  const [[W, H]] = enSik(sf.map((s) => [yuvarla(s.olcu[0], 1), yuvarla(s.olcu[1], 1)]));
+  // yön: örnek sayfalardaki Arapça / Latin harfler
+  haber("Yön bulunuyor");
+  let ar = 0, lat = 0;
+  const adim = Math.max(1, Math.floor(N0 / 30)), ornek = [];
+  for (let i = 0; i < N0; i += adim) ornek.push(i);
+  const ornekSatir = await Promise.all(ornek.map((i) => havuz.is({ tur: "satir", i, kirp: bounds(sf[i]) })));
+  for (const r of ornekSatir) {
+    const t = r.sonuc.map((l) => l.t).join("");
+    ar += (t.match(/[؀-ۿ]/g) || []).length;
+    lat += (t.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length;
+  }
+  const yon = yonZorla || (ar > lat ? "rtl" : "ltr");
+  // açılım kapak: ön kapak başa, arka kapak sona
+  const sanal = [], arka = [];
+  let bolundu = false;
+  sf.forEach((s, i) => {
+    const b = bounds(s);
+    if (s.olcu[0] > 1.6 * W && (i === 0 || i === N0 - 1)) {
+      const sag = [b[2] - W, b[1], b[2], b[3]], sol = [b[0], b[1], b[0] + W, b[3]];
+      const [on, ark] = yon !== "rtl" ? [sag, sol] : [sol, sag];
+      if (i === 0) { sanal.push({ i, kirp: on }); arka.push({ i, kirp: ark }); }
+      else sanal.push({ i, kirp: ark });
+      bolundu = true;
+    } else sanal.push({ i, kirp: b });
+  });
+  sanal.push(...arka);
+  const N = sanal.length;
+  haber("Sayfa numaraları ve içindekiler okunuyor");
+  const satirlar = await Promise.all(sanal.map((v) => havuz.is({ tur: "satir", i: v.i, kirp: v.kirp })));
+  const sayfaSatir = satirlar.map((r, k) => ({ w: sanal[k].kirp[2] - sanal[k].kirp[0], h: sanal[k].kirp[3] - sanal[k].kirp[1], satirlar: r.sonuc }));
+  let fark = null;
+  if (!bolundu) { const k = sf.findIndex((s) => (s.etiket || "").trim() === "1"); if (k >= 0) fark = k; }
+  if (fark === null) fark = basiliFark(sayfaSatir);
+  fark = fark || 0;
+  const A = { ad: "", alt: "", yon, fark, sonBasili: N - fark, en: W, boy: H, harf: { ar, lat } };
+  const ic = icindekilerOku(sayfaSatir, fark, N);
+  A._icindekiler = ic.sonuc; A.konular = ic.konular;
+  return { A, sanal, N, sayfaSatir, bolundu, cikis: ac.cikis || [], uniteOner: (ad) => uniteOner({ ...A, ad }, sayfaSatir, ic.sonuc, N, ac.cikis) };
+}
+function bounds(s) { return [s.kok[0], s.kok[1], s.kok[0] + s.olcu[0], s.kok[1] + s.olcu[1]]; }
+
+/* ------------------------------------------------------------ 2. sayfa işleme */
+export async function isle(an, havuz, ilerle = () => {}) {
+  let bitti = 0;
+  const sayfalar = await Promise.all(an.sanal.map((v, k) => havuz.is({ tur: "sayfa", gorev: { i: v.i, kirp: v.kirp, kapak: k === 0 } }).then((r) => {
+    const s = r.sonuc;
+    s.svg = svgTemizle(s.svg);
+    s.katman = !!s.svg;
+    if (!s.katman) delete s.dosya.zemin2k;
+    delete s.satirlar;
+    ilerle(++bitti, an.N, k, s);
+    return s;
+  })));
+  return sayfalar;
+}
+
+/* ------------------------------------------------------------ 3. paket kurma */
+let motorOnbellek = null;
+export async function motorYukle() {
+  if (motorOnbellek) return motorOnbellek;
+  const liste = (await (await fetch(new URL("liste.txt", MOTOR_KOK))).text()).split("\n").map((s) => s.trim()).filter(Boolean);
+  const dosya = new Map();
+  await Promise.all(liste.map(async (ad) => dosya.set(ad, new Uint8Array(await (await fetch(new URL("ortak/" + ad, MOTOR_KOK))).arrayBuffer()))));
+  const sablon = await (await fetch(new URL("sablon.html", MOTOR_KOK))).text();
+  return (motorOnbellek = { dosya, sablon });
+}
+
+const kac = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+async function indexYaz(A, P, toplam, F, sablon) {
+  let s = sablon;
+  s = s.replace(/<!-- DÖGEM sürümü[\s\S]*?-->\n/g, "");
+  s = s.replace(/<!-- Arapça 9 \(site\)[\s\S]*?-->\n/g, "");
+  s = s.replace(/<title>[\s\S]*?<\/title>/g, `<title>${kac(P.baslik)}</title>`);
+  s = s.replace(/<meta name="description" content="[^"]*">/g, `<meta name="description" content="${kac(A.aciklama || P.baslik)}">`);
+  s = s.replace(/<link rel="preconnect"[^>]*>\n/g, "");
+  s = s.replace(/<link href="https:\/\/fonts.googleapis.com[^>]*>\n/g, "");
+  s = s.replaceAll('<div class="marka"><b>Arapça 9</b><span>2026-2027</span></div>',
+    `<div class="marka"><b>${kac(A.ad)}</b><span>${kac(A.alt || "")}</span></div>`);
+  s = s.replaceAll('max="78" value="1" dir="rtl"', `max="${toplam}" value="1" dir="${A.yon}"`);
+  if (A.yon === "ltr") {
+    s = s.replaceAll("<!-- Arapça kitap sağdan sola: sol ok İLERİ, sağ ok GERİ -->", "<!-- soldan sağa kitap: sol ok GERİ, sağ ok İLERİ -->");
+    s = s.replaceAll('aria-label="Sonraki sayfa" title="Sonraki sayfa (←)"', 'aria-label="Önceki sayfa" title="Önceki sayfa (←)"');
+    s = s.replaceAll('aria-label="Önceki sayfa" title="Önceki sayfa (→)"', 'aria-label="Sonraki sayfa" title="Sonraki sayfa (→)"');
+  }
+  if (A.dogem === false) s = s.replace(/<style id="dogemStil">[\s\S]*?<\/style>\n/g, "");
+  // her dosyanın ?v= damgası kendi özetinden
+  const damgalar = new Map();
+  for (const [ad, v] of F) if (/^[\w.\-]+\.(js|css)$/.test(ad)) damgalar.set(ad, await ozet(v));
+  s = s.replace(/(src=|href=)"([\w.\-]+\.(?:js|css))(?:\?v=\w+)?"/g, (m, a, ad) => damgalar.has(ad) ? `${a}"${ad}?v=${damgalar.get(ad)}"` : m);
+  F.set("index.html", enc.encode(s));
+}
+
+function manifestYaz(kimlik, baslik, dosyalar) {
+  const f = [...dosyalar, "dosyalar.js"].sort().map((d) => `      <file href="${kac(d)}"/>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<manifest identifier="${kimlik}" version="1.0"
+  xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
+  xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsproject.org/xsd/imscp_rootv1p1p2 imscp_rootv1p1p2.xsd http://www.imsglobal.org/xsd/imsmd_rootv1p2p1 imsmd_rootv1p2p1.xsd http://www.adlnet.org/xsd/adlcp_rootv1p2 adlcp_rootv1p2.xsd">
+  <metadata>
+    <schema>ADL SCORM</schema>
+    <schemaversion>1.2</schemaversion>
+  </metadata>
+  <organizations default="ORG-1">
+    <organization identifier="ORG-1">
+      <title>${kac(baslik)}</title>
+      <item identifier="ITEM-1" identifierref="RES-1" isvisible="true">
+        <title>${kac(baslik)}</title>
+      </item>
+    </organization>
+  </organizations>
+  <resources>
+    <resource identifier="RES-1" type="webcontent" adlcp:scormtype="sco" href="index.html">
+${f}
+    </resource>
+  </resources>
+</manifest>
+`;
+}
+
+const beyazOnbellek = new Map();
+async function beyaz(ornek) {
+  const bm = await createImageBitmap(new Blob([ornek], { type: "image/webp" }));
+  const k = bm.width + "x" + bm.height;
+  if (!beyazOnbellek.has(k)) {
+    const c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, bm.width, bm.height);
+    beyazOnbellek.set(k, new Uint8Array(await (await c.convertToBlob({ type: "image/webp", quality: 0.8 })).arrayBuffer()));
+  }
+  return beyazOnbellek.get(k);
+}
+
+/* P: {kimlik, baslik, ilk, son, parca} — ilk/son sanal sayfa sırası (1'den). Dönüş: {F: Map(yol → bayt), rapor} */
+export async function paketKur(A, d, P, motor) {
+  let { ilk, son } = P;
+  const sira = []; for (let n = ilk; n <= son; n++) sira.push(n);
+  let atilan = 0;
+  // çift sayfa basılı kitaptaki gibi eşleşsin: (yaprak − basılı) çift olmalı
+  if (((A.fark - (ilk - 1)) % 2 + 2) % 2) {
+    const bos = sira.filter((n) => n > 1 && n <= Math.min(12, ilk + 11) && d.sayfalar[n - 1].bos);
+    if (bos.length) { atilan = bos[bos.length - 1]; sira.splice(sira.indexOf(atilan), 1); }
+    else if (ilk > 1) sira.unshift(ilk - 1);
+    else sira.splice(1, 0, 0);
+  }
+  const yaprak = new Map(); sira.forEach((n, k) => { if (n) yaprak.set(n, k + 1); });
+  let numarali = sira.filter((n) => n > Math.max(A.fark, atilan));
+  if (!numarali.length) numarali = sira.filter((n) => n);
+  const fark = yaprak.get(numarali[0]) - (numarali[0] - A.fark);
+  if (!numarali.every((n) => yaprak.get(n) - (n - A.fark) === fark)) throw new Error("yaprak sırası kesintili");
+  const toplam = sira.length;
+  ilk = Math.max(numarali[0], ilk);
+  const F = new Map();
+  for (const [ad, v] of motor.dosya) F.set(ad, v);
+  const yok = [], sayfa = {}, kaynak = [];
+  const tek2k = A.tek2k !== false;
+  for (let k = 0; k < sira.length; k++) {
+    const n = sira[k], y = k + 1;
+    if (n) {
+      const s = d.sayfalar[n - 1];
+      F.set(`sayfa/${no3(y)}.webp`, s.dosya.sayfa);
+      F.set(`sayfa/k/${no3(y)}.webp`, s.dosya.k);
+    } else {
+      F.set(`sayfa/${no3(y)}.webp`, await beyaz(d.sayfalar[0].dosya.sayfa));
+      F.set(`sayfa/k/${no3(y)}.webp`, await beyaz(d.sayfalar[0].dosya.k));
+      yok.push(y); continue;
+    }
+    const s = d.sayfalar[n - 1];
+    if (s.katman) {
+      F.set(`katman/metin/${no3(y)}.svg`, enc.encode(s.svg));
+      F.set(`katman/zemin2k/${no3(y)}.webp`, s.dosya.zemin2k);
+      if (!tek2k) throw new Error("tarayıcı sürümü yalnız tek 2K zemin üretir");
+    } else yok.push(y);
+    // karekod ve PDF bağlantıları → sayfa üstünde şeffaf düğme
+    const goruldu = new Set(), kutular = [];
+    const ortusur = (h) => kutular.some((q) => {
+      const ox = Math.max(0, Math.min(h.x + h.w, q.x + q.w) - Math.max(h.x, q.x));
+      const oy = Math.max(0, Math.min(h.y + h.h, q.y + q.h) - Math.max(h.y, q.y));
+      return ox * oy > 0.4 * Math.min(h.w * h.h, q.w * q.h);
+    });
+    for (const h of [...s.qr, ...s.baglanti]) {
+      if (goruldu.has(h.url) || !/^https?:\/\//.test(h.url) || ortusur(h)) continue;
+      goruldu.add(h.url); kutular.push(h);
+      const eba = h.url.includes("eba.gov.tr");
+      const pr = y - fark;
+      const u = (A.uniteler.find((x) => x.bas <= pr && pr <= x.son) || { no: 0 }).no;
+      const et = eba ? "EBA" : "Bağlantı";
+      const no = kaynak.filter((q) => q.et === et).length + 1;
+      kaynak.push({ tur: "eba", no, ad: `${et} ${no} (s. ${pr})`, et, yol: h.url, s: pr, u });
+      (sayfa[String(y)] ||= []).push({ x: yuvarla(h.x, 2), y: yuvarla(h.y, 2), w: yuvarla(h.w, 2), h: yuvarla(h.h, 2), k: kaynak.length - 1, q: 1 });
+    }
+  }
+  if (d.sayfalar[0].dosya.kapak) F.set("kapak.webp", d.sayfalar[0].dosya.kapak);
+  const klasorOzet = async (onek) => {
+    const adlar = [...F.keys()].filter((a) => a.startsWith(onek + "/") && !a.slice(onek.length + 1).includes("/")).sort();
+    let t = "";
+    for (const a of adlar) t += a.slice(onek.length + 1) + (await ozet(F.get(a), 32));
+    return ozet(t);
+  };
+  let metin = null;
+  if ([...F.keys()].some((a) => a.startsWith("katman/metin/"))) {
+    metin = { kok: "./katman/", v: await klasorOzet("katman/metin"), yok, k2: await klasorOzet("katman/zemin2k"), yerel: 1 };
+    if (tek2k) metin.tek2k = 1;
+  }
+  let unite = A.uniteler.filter((x) => x.son >= ilk - A.fark && x.bas <= son - A.fark).map((x) => ({ ...x }));
+  if (P.parca && unite.length === 1 && unite[0].no === 0) unite = [{ no: 0, ad: P.parca, bas: Math.max(1, ilk - A.fark), son: son - A.fark }];
+  const bugun = new Date().toISOString().slice(0, 10);
+  const veri = { ad: P.baslik, alt: A.alt || "", yon: A.yon, toplam, fark, sonBasili: Math.min(A.sonBasili, son - A.fark),
+    oran: yuvarla(A.boy / A.en, 4), uniteler: unite, sayfa, kaynak,
+    anahtar: P.kimlik.replace(/-/g, "_") + "_sonSayfa", olay: P.kimlik, zipKlasor: P.baslik, zipAd: P.kimlik, pinch: "akici" };
+  if (metin) veri.metin = metin;
+  F.set("veri.js", enc.encode(`/* Fabrika üretti (${bugun}, tarayıcı): elle düzenleme, ayarları değiştirip yeniden kur */\n` + js("KITAP_VERI", veri)));
+  const konular = (A.konular || []).filter((q) => ilk <= q.s + A.fark && q.s + A.fark <= son);
+  const baglanti = {};
+  for (const [n, gs] of Object.entries(A._icindekiler || {})) {
+    if (yaprak.has(+n)) {
+      const ic = gs.filter((g) => ilk <= g.s + A.fark && g.s + A.fark <= son);
+      if (ic.length) baglanti[String(yaprak.get(+n))] = ic;
+    }
+  }
+  F.set("icindekiler.js", enc.encode(js("KITAP_ICINDEKILER", { surum: 1, kitap: P.kimlik, guncelleme: bugun, konular, baglanti, kisim: {} })));
+  F.set("ders.js", enc.encode(js("KITAP_DERS", { surum: 1, kitap: P.kimlik, guncelleme: bugun, sayfa: {} })));
+  F.set("yonerge.js", enc.encode(js("KITAP_YONERGE", { kitap: P.kimlik, sayfa: {} })));
+  F.set("cevapveri.js", enc.encode(js("KITAP_CEVAP", { kitap: P.kimlik, etkinlik: {} })));
+  await indexYaz(A, P, toplam, F, motor.sablon);
+  const dosyalar = [...F.keys()].sort();
+  F.set("dosyalar.js", enc.encode(js("DOSYALAR", { dosyalar: dosyalar.map((f) => [f, F.get(f).length]) })));
+  F.set("imsmanifest.xml", enc.encode(manifestYaz(P.kimlik + "-" + bugun.replace(/-/g, ""), P.baslik, dosyalar)));
+  const kayip = {};
+  for (const [n, y] of yaprak) { const q = d.sayfalar[n - 1].qrKayip || 0; if (q && !sayfa[String(y)]) kayip[y] = q; }
+  return { F, rapor: { paket: P.kimlik, baslik: P.baslik, sayfa: toplam, katmansiz: yok, karekod: kaynak.length, sira, okunamayan_karekod: kayip, dosya: F.size, yaprak: Object.fromEntries(yaprak), fark } };
+}
+
+export function zipYap(F) {
+  const g = {};
+  for (const a of [...F.keys()].sort()) g[a] = [F.get(a), { level: SIKISMIS.test(a) ? 0 : 6 }];
+  return zipSync(g);
+}
+
+/* bütün kitap ve/veya ünite paketlerinin listesi */
+export function paketler(A, N, secim) {
+  const kimlik = A.kimlik || kisaAd(A.ad);
+  const baslik = A.baslik || A.ad;
+  const L = [];
+  if (secim.butun) L.push({ kimlik, baslik, ilk: 1, son: N });
+  if (secim.uniteler) A.uniteler.filter((u) => u.no > 0).forEach((u, k) => L.push({
+    kimlik: kimlik + "-" + kisaAd(`${u.no}. Ünite`), baslik: `${baslik} — ${u.no}. Ünite`,
+    ilk: secim.kapaktan ? 1 : u.bas + A.fark, son: u.son + A.fark, parca: `${u.no}. Ünite`,
+  }));
+  return L;
+}

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dijital Kitap Hazırlayıcı</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23106b55'/%3E%3Cpath d='M6 9c4-1 7 0 10 2 3-2 6-3 10-2v14c-4-1-7 0-10 2-3-2-6-3-10-2z' fill='%23fff'/%3E%3Cpath d='M16 11v14' stroke='%23106b55' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="stil.css?v=4">
+</head>
+<body>
+<header class="bant">
+  <div class="ic ust">
+    <div class="ad">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 8c4-1 8 0 11 2 3-2 7-3 11-2v16c-4-1-8 0-11 2-3-2-7-3-11-2z" fill="#fff"/><path d="M16 10v16" stroke="#106b55" stroke-width="1.6"/></svg>
+      <div><h1>Dijital Kitap Hazırlayıcı</h1><p>Kitabın PDF'inden DÖGEM'e yüklenecek dijital kitap</p></div>
+    </div>
+    <ol class="adimlar" aria-label="Adımlar">
+      <li data-adim="1" class="etkin"><b>1</b>PDF'i seçin</li>
+      <li data-adim="2"><b>2</b>Kontrol edin</li>
+      <li data-adim="3"><b>3</b>İndirin</li>
+    </ol>
+  </div>
+</header>
+
+<main class="ic">
+  <div id="uyari" class="uyari" hidden></div>
+
+  <!-- 1. adım -->
+  <section id="ekran1" class="ekran">
+    <label id="birak" class="birak" tabindex="0">
+      <input id="dosya" type="file" accept="application/pdf,.pdf" hidden>
+      <svg class="kitap" viewBox="0 0 240 150" aria-hidden="true">
+        <ellipse cx="120" cy="140" rx="98" ry="7" fill="#106b55" opacity=".12"/>
+        <path d="M120 30c-26-14-58-16-92-8v104c34-8 66-6 92 8z" fill="#e6f4ee" stroke="#106b55" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M120 30c26-14 58-16 92-8v104c-34-8-66-6-92 8z" fill="#fff" stroke="#106b55" stroke-width="3" stroke-linejoin="round"/>
+        <g stroke="#106b55" stroke-width="3" stroke-linecap="round" opacity=".35" fill="none"><path d="M44 44c20-4 40-3 60 4M44 60c20-4 40-3 60 4M44 76c20-4 40-3 60 4M44 92c20-4 40-3 60 4"/></g>
+        <rect x="138" y="38" width="58" height="42" rx="5" fill="#ffd166"/>
+        <g fill="#106b55"><rect x="140" y="90" width="20" height="20" rx="2"/><rect x="164" y="90" width="8" height="8"/><rect x="176" y="94" width="20" height="16" rx="2"/></g>
+        <circle cx="206" cy="24" r="18" fill="#106b55"/><path d="M206 33V15M198 23l8-8 8 8" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="b1">Kitabın PDF dosyasını buraya sürükleyin</span>
+      <span class="dugme ana">Bilgisayarımdan seç</span>
+      <span class="ince">Dosyanız internete yüklenmez. Bütün iş bu sayfada, kendi bilgisayarınızda yapılır.</span>
+    </label>
+    <div id="inceleniyor" class="inceleniyor" hidden><span class="donen"></span><span id="analizDurum">Kitabınız inceleniyor…</span></div>
+    <ul class="nasil">
+      <li><b>PDF'i verin.</b> Basılı kitabın PDF'i yeter. Türkçe ve Arapça kitaplar olur.</li>
+      <li><b>Kontrol edin.</b> Kitabın adı ve üniteler kendiliğinden bulunur. Siz bakıp onaylarsınız.</li>
+      <li><b>İndirin.</b> Hazır dosyayı açmadan DÖGEM'e yüklersiniz. Karekodlar ve içindekiler tıklanır olur.</li>
+    </ul>
+  </section>
+
+  <!-- 2. adım -->
+  <section id="ekran2" class="ekran" hidden>
+    <div class="kontrol">
+      <figure class="kapak">
+        <img id="kapakResim" alt="Kitabın kapağı">
+        <figcaption id="kitapOzet"></figcaption>
+        <button id="baskaPdf" class="bag" type="button">Başka PDF seç</button>
+      </figure>
+      <div class="form">
+        <h2>Kitabı kontrol edin</h2>
+        <div class="satir2">
+          <label for="ad">Kitabın adı<input id="ad" type="text" autocomplete="off"></label>
+          <label for="alt">Alt başlık <small>(isteğe bağlı)</small><input id="alt" type="text" placeholder="ör. Anadolu İmam Hatip Lisesi" autocomplete="off"></label>
+        </div>
+        <fieldset class="dil">
+          <legend>Kitabın dili</legend>
+          <label><input type="radio" name="yon" value="ltr"><span>Türkçe <small>soldan sağa</small></span></label>
+          <label><input type="radio" name="yon" value="rtl"><span>Arapça <small>sağdan sola</small></span></label>
+        </fieldset>
+
+        <h3>Üniteler</h3>
+        <p class="ince">Sayfa numaraları kitapta yazan numaralardır. Yanlış bulunduysa düzeltin.</p>
+        <ul id="uniteler" class="uniteler"></ul>
+        <button id="uniteEkle" class="bag" type="button">+ Ünite ekle</button>
+
+        <h3>Nasıl hazırlansın?</h3>
+        <div class="paket-sec">
+          <label class="secenek"><input type="radio" name="paket" value="butun"><span><b>Bütün kitap tek dosya</b><small id="butunNot"></small></span></label>
+          <label class="secenek"><input type="radio" name="paket" value="unite"><span><b>Her ünite ayrı dosya</b><small id="uniteNot"></small></span></label>
+        </div>
+
+        <details class="ayrinti">
+          <summary>Ayrıntılı ayarlar</summary>
+          <div class="ayrinti-ic">
+            <img id="birResim" alt="Kitapta 1 yazan sayfa">
+            <div>
+              <label for="bir">Kitaptaki 1. sayfa, PDF'in kaçıncı sayfası?<input id="bir" type="number" min="1" step="1"></label>
+              <p class="ince">Yandaki resim kitapta "1" yazan sayfa olmalı. Değilse sayıyı değiştirin.</p>
+              <label class="kutucuk"><input id="pKapak" type="checkbox"> Ünite dosyaları kitabın kapağıyla başlasın</label>
+            </div>
+          </div>
+        </details>
+
+        <div class="eylem"><button id="kur" class="dugme ana buyuk" type="button">Dijital kitabı hazırla</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. adım -->
+  <section id="ekran3" class="ekran" hidden>
+    <div id="calisiyor" class="calisiyor">
+      <div class="durum-ust">
+        <h2 id="kurBaslik">Kitabınız hazırlanıyor</h2>
+        <span id="kalan" class="ince"></span>
+      </div>
+      <div class="cubuk"><div id="cubuk"></div></div>
+      <p id="kurDurum" class="ince"></p>
+      <p class="ince">Bu sekmeyi kapatmayın. Başka işlerinize devam edebilirsiniz.</p>
+    </div>
+    <div id="sonuclar"></div>
+    <div class="eylem" id="sonEylem" hidden>
+      <button id="geri" class="dugme" type="button">← Ayarları değiştir</button>
+      <button id="yeni" class="dugme" type="button">Yeni kitap</button>
+    </div>
+    <div id="sayfalar" class="sayfa-izgara" aria-label="Hazırlanan sayfalar"></div>
+  </section>
+</main>
+
+<footer class="ic alt">
+  <p>Bilgisayarda Chrome ya da Edge ile çalışır. Kitap, Arapça 9 dijital kitabıyla aynı okuyucuda açılır.</p>
+  <p>Açık kaynak: MuPDF (AGPL), zxing-wasm (MIT), fflate (MIT).</p>
+</footer>
+<script type="module" src="js/arayuz.js?v=4"></script>
+</body>
+</html>
