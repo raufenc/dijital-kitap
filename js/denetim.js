@@ -1,7 +1,7 @@
 /* DÖGEM Flipbook Fabrikası — tarayıcı içi denetim (M1'deki dogrula.py'nin karşılığı).
    Paketi teslimden önce PDF'e karşı sınar: dosyalar, sayfa görüntüsü, yazı katmanı, basılı sayfa no,
    karekod düğmeleri, içindekiler bağlantıları. Sonuç: {ozet, sorun[], sayfalar[], kontrol (canvas)} */
-import { no3 } from "./fabrika.js?v=4";
+import { no3 } from "./fabrika.js?v=6";
 
 export const SINIR = 500;   // DÖGEM'in paket başına dosya sınırı (Aralık 2026)
 const dec = new TextDecoder();
@@ -55,7 +55,7 @@ export async function denetle({ F, rapor, an, havuz, haber = () => {} }) {
   const eksik = [...listede].filter((x) => !klasor.has(x)), fazla = [...klasor].filter((x) => !listede.has(x) && x !== "imsmanifest.xml");
   if (eksik.length) sorun.push(`manifestte var, pakette yok: ${eksik.slice(0, 5).join(", ")}`);
   if (fazla.length) sorun.push(`pakette var, manifestte yok: ${fazla.slice(0, 5).join(", ")}`);
-  if (F.size > SINIR) sorun.push(`pakette ${F.size} dosya var, DÖGEM sınırı ${SINIR}: kitabı ünitelere bölün`);
+  // 9.12.2026: dosya sayısı artık sorun değil (DÖGEM 1811 dosyalık paketi kabul etti)
   for (const alt of ["sayfa", "sayfa/k"]) {
     const n = [...F.keys()].filter((a) => a.startsWith(alt + "/") && /^\d{3}\.webp$/.test(a.slice(alt.length + 1))).length;
     if (n !== toplam) sorun.push(`${alt}: ${n} resim, veri.js toplam ${toplam}`);
@@ -121,7 +121,7 @@ export async function denetle({ F, rapor, an, havuz, haber = () => {} }) {
     const [c, g] = tuval(bm.width, bm.height); g.drawImage(bm, 0, 0);
     let tum = (await havuz.is({ tur: "qr", img: g.getImageData(0, 0, bm.width, bm.height) })).sonuc;
     const n = sira[y - 1];
-    const tutar = (kt) => { const url = V.kaynak[kt.k].yol; return tum.some((t) => { const cx = t.x + t.w / 2, cy = t.y + t.h / 2;
+    const tutar = (kt) => { const url = V.kaynak[kt.k].adres || V.kaynak[kt.k].yol; return tum.some((t) => { const cx = t.x + t.w / 2, cy = t.y + t.h / 2;
       return t.url === url && kt.x - 1 <= cx && cx <= kt.x + kt.w + 1 && kt.y - 1 <= cy && cy <= kt.y + kt.h + 1; }); };
     // paketteki resimde okunamayan küçük karekod için PDF'i daha büyük çiz (üretimdeki 4096 denemesiyle aynı)
     for (const en of [3000, 4096]) {
@@ -131,7 +131,7 @@ export async function denetle({ F, rapor, an, havuz, haber = () => {} }) {
       tum = tum.concat((await havuz.is({ tur: "qr", img: im })).sonuc);
     }
     for (const kt of kutular) {
-      const url = V.kaynak[kt.k].yol;
+      const url = V.kaynak[kt.k].adres || V.kaynak[kt.k].yol;
       const ok = tutar(kt);
       if (ok) qrIyi++;
       else {

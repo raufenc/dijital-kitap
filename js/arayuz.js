@@ -1,10 +1,15 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=4";
-import { denetle, SINIR } from "./denetim.js?v=4";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi } from "./fabrika.js?v=6";
+import { denetle } from "./denetim.js?v=6";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=6";
+import { etiketOku } from "./esle.js?v=6";
+
+const CLAUDE_ADRES = "https://raufenc.com/api/kitap-esle/";
+let malzeme = null, secimler = null;   // öğretmenin klasörü: Map(yol → File); son onaylanan eşleşme: Map(karekod → yol)
 
 const $ = (id) => document.getElementById(id);
 const KASA = "dogem-onizleme";
-const TUR = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml",
+const TUR = { htm: "text/html; charset=utf-8", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf", jpeg: "image/jpeg", gif: "image/gif", woff: "font/woff", woff2: "font/woff2", json: "application/json", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml",
   webp: "image/webp", ttf: "font/ttf", xml: "application/xml", json: "application/json", png: "image/png", jpg: "image/jpeg" };
 
 let pdf = null, pdfAd = "", havuz = null, an = null, islenmis = null, islenmisAnahtar = "", calisiyor = false;
@@ -87,14 +92,7 @@ async function analizEt(dosya, yonZorla = null) {
   $("bir").value = A.fark + 1;
   $("kapakResim").src = await kucukResim(1, 600);
   ozetYaz();
-  let U = an.uniteOner($("ad").value).filter((u) => u.no > 0), parca = false;
-  if (!U.length && tahminiDosya({ ilk: 1, son: an.N }) > SINIR) { U = esitParca(); parca = true; }
-  uniteleriYaz(U);
-  if (parca) {
-    const li = document.createElement("li"); li.className = "ince bilgi";
-    li.textContent = "Kitapta ünite bulunamadı. DÖGEM sınırına sığsın diye kitap eşit parçalara bölündü; isterseniz sayfaları ünitelere göre düzeltin.";
-    $("uniteler").prepend(li);
-  }
+  uniteleriYaz(an.uniteOner($("ad").value).filter((u) => u.no > 0));
   birResim();
   paketSecenekleri(true);
   adim(2);
@@ -158,26 +156,19 @@ function ayarlar() {
   return A;
 }
 const tahminiDosya = (P) => 4 * (P.son - P.ilk + 2) + 26;
-function esitParca() {
-  const S = an.A.sonBasili, k = Math.ceil(tahminiDosya({ ilk: 1, son: an.N }) / (SINIR - 30)), adet = Math.ceil(S / k);
-  return Array.from({ length: k }, (_, j) => ({ no: j + 1, ad: `${j + 1}. Kısım`, bas: j * adet + 1, son: Math.min(S, (j + 1) * adet) }));
-}
 function paketSecenekleri(ilk = false) {
   if (!an) return;
   const A = ayarlar();
   const butun = paketler(A, an.N, { butun: true })[0];
   const uL = paketler(A, an.N, { uniteler: true, kapaktan: $("pKapak").checked });
-  const bd = tahminiDosya(butun), sigmaz = bd > SINIR;
   const rb = document.querySelector("input[name=paket][value=butun]"), ru = document.querySelector("input[name=paket][value=unite]");
-  rb.disabled = sigmaz; ru.disabled = !uL.length;
-  $("butunNot").textContent = sigmaz ? `Bu kitap DÖGEM'in dosya sınırını aşar (${sayi(bd)} / ${SINIR}). Üniteleri ayrı hazırlayın.` : `Tek zip dosyası · DÖGEM sınırına uygun`;
-  $("butunNot").className = sigmaz ? "kotu" : "";
-  const enCok = Math.max(0, ...uL.map(tahminiDosya));
-  $("uniteNot").textContent = uL.length ? `${uL.length} ayrı zip dosyası${enCok > SINIR ? " · bazı üniteler sınırı aşıyor" : ""}` : "Önce ünite ekleyin";
-  $("uniteNot").className = enCok > SINIR ? "kotu" : "";
-  if (ilk || (rb.checked && rb.disabled) || (ru.checked && ru.disabled) || (!rb.checked && !ru.checked)) {
-    (sigmaz && uL.length ? ru : rb).checked = true;
-  }
+  ru.disabled = !uL.length;
+  /* 9.12.2026: DÖGEM 1811 dosyalık paketi kabul etti; 500 artık sınır değil, yalnız bilgi */
+  $("butunNot").textContent = `Tek zip dosyası · yaklaşık ${sayi(tahminiDosya(butun))} dosya`;
+  $("butunNot").className = "";
+  $("uniteNot").textContent = uL.length ? `${uL.length} ayrı zip dosyası` : "Önce ünite ekleyin";
+  $("uniteNot").className = "";
+  if (ilk || (ru.checked && ru.disabled) || (!rb.checked && !ru.checked)) rb.checked = true;
 }
 
 /* ------------------------------------------------------------ 3. hazırlama */
@@ -207,6 +198,24 @@ async function kur() {
       islenmisAnahtar = anahtar;
       an.baglantilar = islenmis.map((s) => s.baglanti.map((b) => b.url));
     }
+    // öğretmenin dosyaları: karekodlarla eşleştir, onay al, pakete koyulacak hale getir
+    let malzemeKaynak = null;
+    if (malzeme) {
+      const K = karekodListesi(islenmis, A);
+      $("calisiyor").hidden = true;
+      const secim = await eslesmeSor(K);
+      $("calisiyor").hidden = false;
+      durum("Dosyalarınız hazırlanıyor");
+      malzemeKaynak = new Map();
+      const kullanilan = new Set(), onbellek = new Map();
+      const kapsar = (n) => L.some((P) => P.ilk - 1 <= n && n <= P.son);   // hazırlanacak paketlerin sayfaları (çift sayfa için bir önceki de)
+      for (const k of K) {
+        const y = secim.get(k.id); if (!y || !kapsar(k.n)) continue;
+        if (!onbellek.has(y)) onbellek.set(y, await kaynakHazirla(y, malzeme, kullanilan).catch((h) => { console.warn(y, h); return null; }));
+        const kz = onbellek.get(y); if (!kz) continue;
+        malzemeKaynak.set(k.id, { ...kz, ad: kaynakAdi(k, kz.tur) });
+      }
+    }
     const motor = await motorYukle();
     const tDen = performance.now();
     for (let k = 0; k < L.length; k++) {
@@ -218,19 +227,22 @@ async function kur() {
         durum(ek + (m ? `son denetim: ${m[1]} / ${m[2]} sayfa` : "karekodlar ve içindekiler denetleniyor"));
         if (m) { cubuk(bas + pay * 0.9 * (+m[1] / +m[2])); kalanYaz(((performance.now() - tDen) / (+m[1] + k * +m[2])) * ((L.length - k) * +m[2] - +m[1])); }
       };
-      let { F, rapor } = await paketKur(A, { sayfalar: islenmis }, P, motor);
+      let { F, rapor } = await paketKur(A, { sayfalar: islenmis, malzeme: malzemeKaynak }, P, motor);
       let d = await denetle({ F, rapor, an, havuz, haber });
       // yazı katmanı PDF'ten ayrılan sayfa (ör. renkli yüz işaretleri yola dönmez): o sayfa yalnız resimle kurulur
       const bozuk = d.sayfalar.filter((r) => r.pdf && (r.katman_fark || 0) > 0.3).map((r) => islenmis[r.pdf - 1]);
       if (bozuk.length) {
         for (const s of bozuk) { s.katman = false; s.svg = null; delete s.dosya.zemin2k; }
         durum(ek + "birkaç sayfa onarılıyor");
-        ({ F, rapor } = await paketKur(A, { sayfalar: islenmis }, P, motor));
+        ({ F, rapor } = await paketKur(A, { sayfalar: islenmis, malzeme: malzemeKaynak }, P, motor));
         d = await denetle({ F, rapor, an, havuz, haber });
       }
-      const zip = zipYap(F);
+      // öğretmen dosyası olan paket bellekte toplanmaz: kaydederken diske akıtılır
+      const akisli = [...F.values()].some((v) => !(v instanceof Uint8Array));
+      const zip = akisli ? null : zipYap(F);
+      durum(ek + "önizleme hazırlanıyor");
       await onizlemeYaz(P.kimlik, F);
-      sonucKarti(P, rapor, zip, d, A);
+      sonucKarti(P, rapor, zip, d, A, F);
     }
     cubuk(1);
     $("calisiyor").hidden = true;
@@ -264,8 +276,12 @@ async function onizlemeYaz(kimlik, F) {
   const kok = new URL(`onizleme/${kimlik}/`, location.href).href;
   const k = await caches.open(KASA);
   for (const r of await k.keys()) if (r.url.startsWith(kok)) await k.delete(r);
-  await Promise.all([...F].map(([ad, v]) => k.put(kok + ad,
-    new Response(v, { headers: { "Content-Type": TUR[ad.split(".").pop().toLowerCase()] || "application/octet-stream" } }))));
+  const yanit = (ad, v) => new Response(v, { headers: { "Content-Type": TUR[ad.split(".").pop().toLowerCase()] || "application/octet-stream" } });
+  await Promise.all([...F].filter(([, v]) => v instanceof Uint8Array).map(([ad, v]) => k.put(kok + ad, yanit(ad, v))));
+  for (const [ad, v] of F) {             // öğretmen dosyaları tek tek (bellek şişmesin)
+    if (v instanceof Uint8Array) continue;
+    await k.put(kok + ad, yanit(ad, v instanceof Tembel ? await v.veri() : v));
+  }
 }
 
 /* denetim bulgularını öğretmenin anlayacağı dile çevir: [ağır mı, cümle] */
@@ -277,11 +293,10 @@ function sade(s, fark) {
   if ((m = s.match(/^yaprak (\d+): düğmenin altındaki karekod/))) return [false, `${sf(m[1])}. sayfadaki bir karekod düğmesi doğrulanamadı.`];
   if ((m = s.match(/^içindekiler '(.+)' → s\. (\d+): başlık/))) return [false, `İçindekilerdeki "${m[1]}" satırı ${m[2]}. sayfaya gidiyor ama başlık orada görünmüyor.`];
   if ((m = s.match(/^içindekiler '(.+)' → s\. (\d+) kitap dışında/))) return [false, `İçindekilerdeki "${m[1]}" satırı bu dosyada olmayan bir sayfaya (${m[2]}) gidiyor.`];
-  if (/dosya var, DÖGEM sınırı/.test(s)) return [true, `Dosya sayısı DÖGEM'in sınırını (${SINIR}) aşıyor. Geri dönüp "Her ünite ayrı dosya"yı seçin.`];
   return [true, "Dosya kurulurken bir aksaklık oldu (" + s + "). Sayfayı yenileyip yeniden deneyin."];
 }
 
-function sonucKarti(P, rapor, zip, d, A) {
+function sonucKarti(P, rapor, zip, d, A, F) {
   const o = d.ozet;
   const bul = d.sorun.map((s) => sade(s, rapor.fark));
   const agir = bul.filter((b) => b[0]), hafif = bul.filter((b) => !b[0]);
@@ -300,7 +315,7 @@ function sonucKarti(P, rapor, zip, d, A) {
   div.querySelector(".sonuc-ust p").textContent = tur === "iyi" ? "Hazır. Bütün denetimlerden geçti." : tur === "dikkat" ? "Hazır. Birkaç yere bakmanızı öneririz." : "Bu dosya henüz yüklenmeye hazır değil.";
   const ozet = [`${sayi(o.sayfa)} sayfa`, `${sayi(o.karekod_dogru)} karekod düğmesi`, o.icindekiler_dogru ? `${sayi(o.icindekiler_dogru)} içindekiler bağlantısı` : null,
     A.uniteler.filter((u) => u.no > 0 && u.son >= P.ilk - A.fark && u.bas <= P.son - A.fark).length ? `${A.uniteler.filter((u) => u.no > 0 && u.son >= P.ilk - A.fark && u.bas <= P.son - A.fark).length} ünite` : null,
-    `${sayi(o.dosya)} dosya (sınır ${SINIR})`, mb(zip.length)].filter(Boolean);
+    `${sayi(o.dosya)} dosya`, mb(zip ? zip.length : [...F.values()].reduce((t, v) => t + boyutu(v), 0))].filter(Boolean);
   for (const t of ozet) { const li = document.createElement("li"); li.textContent = t; div.querySelector(".ozet").appendChild(li); }
   for (const [baslik, L] of [["Düzeltilmesi gerekenler", agir], ["Bakmanızı öneririz", hafif]]) {
     if (!L.length) continue;
@@ -312,14 +327,164 @@ function sonucKarti(P, rapor, zip, d, A) {
     k.appendChild(ul); div.querySelector(".liste").appendChild(k);
   }
   const e = div.querySelector(".eylem");
-  const indir = document.createElement("a"); indir.className = "dugme ana buyuk"; indir.download = P.kimlik + ".zip";
-  indir.href = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
-  indir.textContent = "Zip dosyasını indir";
+  let indir;
+  if (zip) {
+    indir = document.createElement("a"); indir.className = "dugme ana buyuk"; indir.download = P.kimlik + ".zip";
+    indir.href = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+    indir.textContent = "Zip dosyasını indir";
+  } else {
+    indir = document.createElement("button"); indir.type = "button"; indir.className = "dugme ana buyuk";
+    indir.textContent = "Zip dosyasını kaydet";
+    indir.onclick = () => buyukKaydet(P, F, indir);
+  }
   if (agir.length) indir.classList.remove("ana");
   const ac = document.createElement("a"); ac.className = "dugme buyuk"; ac.target = "_blank"; ac.rel = "noopener";
   ac.href = `onizleme/${P.kimlik}/index.html`; ac.textContent = "Kitabı aç ve bak";
   e.append(indir, ac);
   $("sonuclar").appendChild(div);
+}
+
+/* büyük paket: tarayıcı "Farklı kaydet" penceresi açar, zip parça parça diske yazılır */
+async function buyukKaydet(P, F, btn) {
+  if (btn.disabled) return;
+  const ad = P.kimlik + ".zip";
+  let yaz, kapat;
+  try {
+    if (window.showSaveFilePicker) {
+      const h = await window.showSaveFilePicker({ suggestedName: ad, types: [{ description: "Zip dosyası", accept: { "application/zip": [".zip"] } }] });
+      const w = await h.createWritable();
+      yaz = (c) => w.write(c); kapat = () => w.close();
+    } else {
+      const parca = [];
+      yaz = async (c) => { parca.push(c); };
+      kapat = async () => { const a = document.createElement("a"); a.download = ad; a.href = URL.createObjectURL(new Blob(parca, { type: "application/zip" })); a.click(); };
+    }
+  } catch (h) { if (h && h.name === "AbortError") return; throw h; }
+  btn.disabled = true; calisiyor = true;
+  try {
+    await zipAkit(F, yaz, (p) => (btn.textContent = `Kaydediliyor… %${Math.floor(p * 100)}`));
+    await kapat();
+    btn.textContent = "Kaydedildi ✓";
+  } catch (h) {
+    console.error(h);
+    btn.disabled = false; btn.textContent = "Kaydedilemedi, yeniden deneyin";
+  } finally { calisiyor = false; }
+}
+
+/* ------------------------------------------------------------ öğretmen dosyaları */
+async function malzemeAl(kaynak) {
+  $("malzemeDurum").textContent = "Klasör okunuyor…";
+  try {
+    const M = await klasorOku(kaynak);
+    if (!M.size) throw new Error("boş");
+    malzeme = M; secimler = null;
+    let t = 0; for (const f of M.values()) t += f.size;
+    $("malzemeDurum").textContent = `${sayi(M.size)} dosya · ${mb(t)} · karekodlarla kitap hazırlanırken eşleştirilecek`;
+    $("malzeme").classList.add("dolu"); $("malzemeSil").hidden = false; $("malzemeSec").textContent = "Başka klasör";
+  } catch (h) {
+    console.warn(h);
+    $("malzemeDurum").textContent = "Klasör okunamadı. Yeniden deneyin.";
+  }
+}
+function malzemeKaldir() {
+  malzeme = null; secimler = null;
+  $("malzeme").classList.remove("dolu"); $("malzemeSil").hidden = true; $("malzemeSec").textContent = "Klasör seçin";
+  $("malzemeDurum").textContent = "ya da klasörü buraya sürükleyin";
+}
+
+const kisaYol = (y) => { const p = y.replace(/\/$/, "").split("/"); return (p.length > 1 ? "…/" + p.slice(-2).join("/") : p[0]) + (y.endsWith("/") ? "/" : ""); };
+
+/* karekod ↔ dosya onay listesi. Öğretmen "Onayla" deyince Map(karekod → yol) döner */
+function eslesmeSor(K) {
+  return new Promise((bitti) => {
+    const { R, aday, boyut, secenek } = eslestir(K, malzeme);
+    const sec = new Map(), renk = new Map();
+    for (const k of K) {
+      const r = R.get(k.id);
+      if (secimler && secimler.has(k.id)) { sec.set(k.id, secimler.get(k.id)); renk.set(k.id, secimler.get(k.id) ? "yesil" : "bos"); }
+      else { sec.set(k.id, r ? r.dosya : ""); renk.set(k.id, r ? r.guven : "bos"); }
+    }
+    const liste = $("esListe"); liste.innerHTML = "";
+    const satir = new Map();
+    for (const k of K) {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="nokta" aria-hidden="true"></span><img alt=""><span class="sf"></span><span class="et" dir="auto"></span><select aria-label="Bu karekoda gidecek dosya"></select>`;
+      li.querySelector(".sf").textContent = `s. ${k.sayfa}`;
+      li.querySelector(".et").textContent = k.etiket || "karekod";
+      li.querySelector(".et").title = k.adres;
+      const se = li.querySelector("select");
+      const L = secenek(k); const cur = sec.get(k.id);
+      if (cur && !L.includes(cur)) L.unshift(cur);
+      se.append(new Option("İnternet adresinde kalsın", ""));
+      for (const y of L) { const o = new Option(kisaYol(y), y); o.title = y; se.append(o); }
+      se.value = cur;
+      se.onchange = () => { sec.set(k.id, se.value); renk.set(k.id, se.value ? "yesil" : "elle"); boya(k.id); ozet(); };
+      liste.appendChild(li); satir.set(k.id, li);
+    }
+    const boya = (id) => { const li = satir.get(id); li.className = renk.get(id); li.classList.toggle("gizli", $("esSuz").checked && (renk.get(id) === "yesil" || renk.get(id) === "elle")); };
+    const bosSorulacak = () => K.filter((k) => !sec.get(k.id) && renk.get(k.id) === "bos" && etiketOku(k.etiket).tur !== "dis");
+    function ozet() {
+      const say = { yesil: 0, sari: 0, claude: 0, bos: 0 };
+      for (const k of K) { const r = renk.get(k.id); if (sec.get(k.id)) say[r === "elle" ? "yesil" : r]++; else say.bos++; }
+      $("esOzet").textContent = `${sayi(K.length)} karekod · ${sayi(say.yesil)} eşleşti · ${sayi(say.sari + say.claude)} bakmanızı öneririz · ${sayi(say.bos)} internet adresinde kalacak`;
+      let t = 0; const g = new Set(); for (const y of sec.values()) if (y && !g.has(y)) { g.add(y); t += boyut.get(y) || 0; }
+      $("esBoyut").textContent = g.size ? `Kitaba ${sayi(g.size)} dosya ya da etkinlik eklenecek (${mb(t)}).` : "Kitaba dosya eklenmeyecek.";
+      const b = bosSorulacak();
+      $("esClaude").hidden = !b.length;
+      $("esClaudeSay").textContent = `Eşleşmeyen ${sayi(b.length)} karekod var.`;
+    }
+    K.forEach((k) => boya(k.id)); ozet();
+    $("esSuz").onchange = () => K.forEach((k) => boya(k.id));
+    try { $("esSifre").value = localStorage.getItem("kitapClaudeSifre") || ""; } catch (_) {}
+    $("esClaudeDurum").textContent = "";
+    $("esSor").onclick = async () => {
+      const b = bosSorulacak(); if (!b.length) return;
+      const sifre = $("esSifre").value.trim();
+      if (!sifre) { $("esClaudeDurum").textContent = "Şifreyi yazın."; $("esSifre").focus(); return; }
+      const kullanilan = new Set([...sec.values()].filter(Boolean));
+      $("esSor").disabled = true; $("esClaudeDurum").textContent = "Claude dosya adlarına bakıyor (yarım dakika kadar)…";
+      try {
+        const j = await claudeSor({ adres: CLAUDE_ADRES, sifre, kitap: an.A.ad, yon: an.A.yon, karekodlar: b, dosyalar: aday.filter((y) => !kullanilan.has(y)) });
+        try { localStorage.setItem("kitapClaudeSifre", sifre); } catch (_) {}
+        let n = 0;
+        for (const e of j.eslesmeler || []) {
+          if (!e.dosya || !aday.includes(e.dosya) || !sec.has(e.karekod) || sec.get(e.karekod) || kullanilan.has(e.dosya)) continue;
+          sec.set(e.karekod, e.dosya); renk.set(e.karekod, "claude"); kullanilan.add(e.dosya); n++;
+          const se = satir.get(e.karekod).querySelector("select");
+          if (![...se.options].some((o) => o.value === e.dosya)) { const o = new Option(kisaYol(e.dosya), e.dosya); o.title = e.dosya; se.add(o, 1); }
+          se.value = e.dosya; boya(e.karekod);
+        }
+        $("esClaudeDurum").textContent = n ? `Claude ${sayi(n)} öneri yaptı (mor işaretli). Lütfen bakın.` : "Claude da uygun dosya bulamadı.";
+        ozet(); if (!n) $("esClaude").hidden = false;
+      } catch (h) {
+        $("esClaudeDurum").textContent = h.kod === "sifre" ? "Şifre yanlış." : h.kod === "cok_sik" ? "Çok sık soruldu; bir dakika sonra yeniden deneyin." : h.kod === "kapali" ? "Claude yardımı şu an kapalı." : "Claude'a ulaşılamadı. İnternet bağlantınızı denetleyin.";
+      } finally { $("esSor").disabled = false; }
+    };
+    $("esOnay").onclick = () => { secimler = new Map(sec); $("eslesme").hidden = true; bitti(sec); };
+    $("kurBaslik").textContent = "Karekodları kontrol edin";
+    $("eslesme").hidden = false;
+    kucukKarekodlar(K, satir);
+  });
+}
+/* her satıra karekodun ve etiketinin küçük resmi (sayfa resminden kesilir) */
+async function kucukKarekodlar(K, satir) {
+  const sayfaya = new Map();
+  for (const k of K) (sayfaya.get(k.n) || sayfaya.set(k.n, []).get(k.n)).push(k);
+  for (const [n, L] of sayfaya) {
+    const s = islenmis[n - 1]; if (!s || !s.dosya.sayfa) continue;
+    let bm; try { bm = await createImageBitmap(new Blob([s.dosya.sayfa], { type: "image/webp" })); } catch (_) { continue; }
+    for (const k of L) {
+      const h = k.kutu, W = bm.width, H = bm.height;
+      const x0 = Math.max(0, (h.x - h.w * 1.2) / 100 * W), x1 = Math.min(W, (h.x + h.w * 2.2) / 100 * W);
+      const y0 = Math.max(0, (h.y - h.h * 0.5) / 100 * H), y1 = Math.min(H, (h.y + h.h * 1.6) / 100 * H);
+      const c = document.createElement("canvas"); c.width = 176; c.height = 112;
+      const g = c.getContext("2d"), o = Math.min(176 / (x1 - x0), 112 / (y1 - y0));
+      g.fillStyle = "#fff"; g.fillRect(0, 0, 176, 112);
+      g.drawImage(bm, x0, y0, x1 - x0, y1 - y0, (176 - (x1 - x0) * o) / 2, (112 - (y1 - y0) * o) / 2, (x1 - x0) * o, (y1 - y0) * o);
+      satir.get(k.id).querySelector("img").src = c.toDataURL("image/webp", 0.8);
+    }
+    bm.close();
+  }
 }
 
 /* ------------------------------------------------------------ olaylar */
@@ -345,6 +510,15 @@ $("uniteEkle").onclick = () => {
 };
 $("baskaPdf").onclick = () => { adim(1); $("dosya").click(); };
 $("kur").onclick = kur;
+$("malzemeSec").onclick = () => $("malzemeKlasor").click();
+$("malzemeKlasor").onchange = (e) => { if (e.target.files.length) malzemeAl([...e.target.files]); e.target.value = ""; };
+$("malzemeSil").onclick = malzemeKaldir;
+{
+  const m = $("malzeme");
+  m.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); m.classList.add("ustunde"); });
+  m.addEventListener("dragleave", () => m.classList.remove("ustunde"));
+  m.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); m.classList.remove("ustunde"); malzemeAl(e.dataTransfer.items); });
+}
 $("geri").onclick = () => adim(2);
 $("yeni").onclick = () => location.reload();
 window.addEventListener("beforeunload", (e) => { if (calisiyor) { e.preventDefault(); e.returnValue = ""; } });

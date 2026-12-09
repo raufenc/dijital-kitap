@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Dijital Kitap Hazırlayıcı</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23106b55'/%3E%3Cpath d='M6 9c4-1 7 0 10 2 3-2 6-3 10-2v14c-4-1-7 0-10 2-3-2-6-3-10-2z' fill='%23fff'/%3E%3Cpath d='M16 11v14' stroke='%23106b55' stroke-width='1.6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="stil.css?v=4">
+<link rel="stylesheet" href="stil.css?v=6">
 </head>
 <body>
 <header class="bant">
@@ -82,6 +82,15 @@
           <label class="secenek"><input type="radio" name="paket" value="unite"><span><b>Her ünite ayrı dosya</b><small id="uniteNot"></small></span></label>
         </div>
 
+        <h3>Karekodlar <small class="ince">(isteğe bağlı)</small></h3>
+        <p class="ince">Kitaptaki karekodlar internetteki adreslerine gider. Elinizdeki ses, video, etkinlik ve belgeleri kitabın içine koymak isterseniz klasörünüzü seçin. Hangi karekoda hangi dosyanın gideceğini kitap hazırlanırken size gösteririz.</p>
+        <div id="malzeme" class="malzeme" tabindex="0">
+          <button id="malzemeSec" class="dugme" type="button">Klasör seçin</button>
+          <input id="malzemeKlasor" type="file" webkitdirectory multiple hidden>
+          <span id="malzemeDurum" class="ince">ya da klasörü buraya sürükleyin</span>
+          <button id="malzemeSil" class="bag" type="button" hidden>Kaldır</button>
+        </div>
+
         <details class="ayrinti">
           <summary>Ayrıntılı ayarlar</summary>
           <div class="ayrinti-ic">
@@ -110,6 +119,28 @@
       <p id="kurDurum" class="ince"></p>
       <p class="ince">Bu sekmeyi kapatmayın. Başka işlerinize devam edebilirsiniz.</p>
     </div>
+    <div id="eslesme" class="eslesme" hidden>
+      <div class="es-ust">
+        <div>
+          <h2>Karekodlar ve dosyalarınız</h2>
+          <p id="esOzet" class="ince"></p>
+        </div>
+        <label class="kutucuk"><input id="esSuz" type="checkbox"> Yalnız bakılması gerekenler</label>
+      </div>
+      <div id="esClaude" class="es-claude" hidden>
+        <p><b id="esClaudeSay"></b> Claude dosya adlarına bakıp önerebilir; yalnız dosya ve klasör adları gönderilir, dosyalarınız gönderilmez.</p>
+        <div class="es-claude-sat">
+          <label for="esSifre">Şifre<input id="esSifre" type="password" autocomplete="off"></label>
+          <button id="esSor" class="dugme" type="button">Claude'a sor</button>
+          <span id="esClaudeDurum" class="ince"></span>
+        </div>
+      </div>
+      <ol id="esListe" class="es-liste"></ol>
+      <div class="es-alt">
+        <span id="esBoyut" class="ince"></span>
+        <button id="esOnay" class="dugme ana buyuk" type="button">Onayla ve kitabı hazırla</button>
+      </div>
+    </div>
     <div id="sonuclar"></div>
     <div class="eylem" id="sonEylem" hidden>
       <button id="geri" class="dugme" type="button">← Ayarları değiştir</button>
@@ -123,6 +154,6 @@
   <p>Bilgisayarda Chrome ya da Edge ile çalışır. Kitap, Arapça 9 dijital kitabıyla aynı okuyucuda açılır.</p>
   <p>Açık kaynak: MuPDF (AGPL), zxing-wasm (MIT), fflate (MIT).</p>
 </footer>
-<script type="module" src="js/arayuz.js?v=4"></script>
+<script type="module" src="js/arayuz.js?v=6"></script>
 </body>
 </html>

@@ -2,9 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=4";
+import { svgTemizle } from "./svg.js?v=6";
+import { boyutu } from "./malzeme.js?v=6";
 
-export const SURUM = "4";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "6";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -144,21 +145,32 @@ function icindekilerOku(sayfaSatir, fark, N) {
    numarası 1'e dönen başlıklar. Kullanıcı arayüzde düzeltir. */
 /* Arapça kitaplarda içindekiler okunamaz (harekeler, ters glifler): her ünite "مدخل الوحدة" (ünite girişi) sayfasıyla açılır */
 const harekesiz = (t) => t.normalize("NFKC").replace(/[\p{M}\u0640\uFFFD]/gu, "");
-function arapcaUnite(A, ozetSatir, N) {
+export function arapcaUnite(A, ozetSatir, N) {
   const sat = (k) => (ozetSatir[k] ? ozetSatir[k].satirlar.map((l) => harekesiz(l.t).trim()).filter(Boolean) : []);
-  const giris = [];
-  for (let k = 0; k < N; k++) if (sat(k).some((t) => /مدخل\s*ال\s*وحدة/.test(t)) && sat(k + 1).some((t) => /ال\s*وحدة/.test(t))) giris.push(k);  // ardındaki sayfa ünite başlığı taşır; "nasıl kullanılır" örneği elenir
+  const bitisik = (t) => t.replace(/\s+/g, "");           // PDF'te bölünmüş kelimeler: "ا لوحدة"
+  const var_ = (k, re) => sat(k).some((t) => re.test(bitisik(t)));
+  // ünite girişi: "مدخل الوحدة" sayfası, ardından "N الوحدة" başlıklı sayfa
+  const aday = [];
+  for (let k = 0; k < N; k++) {
+    if (!var_(k, /مدخلالوحدة/) || !var_(k + 1, /الوحدة/)) continue;
+    const no = (sat(k + 1).map((t) => rakam(bitisik(t)).match(/^(\d{1,2})الوحدة$|^الوحدة(\d{1,2})$/)).find(Boolean) || [])
+      .slice(1).find(Boolean);
+    aday.push({ k, no: no ? +no : null });
+  }
+  // "kitap nasıl kullanılır" sayfasındaki örnek giriş: aynı ünite numarasının SON girişi geçerli
+  const giris = aday.filter((g, i) => g.no == null || !aday.slice(i + 1).some((h) => h.no === g.no)).map((g) => g.k);
   if (giris.length < 2) return null;
   const U = giris.map((k, j) => {
-    // girişin karşı sayfası (dersler / kavramlar listesi) ünitenin ilk sayfasıdır
-    const bas0 = k > 0 && sat(k - 1).some((t) => /المفاهيم|الدرس/.test(t)) ? k - 1 : k;
-    const ad = (sat(k + 1).find((t) => /\p{L}{2}/u.test(t) && !/الوحدة|^\d+$/.test(t)) || "").replace(/\s+/g, " ");
+    const bas0 = k > 0 && sat(k - 1).some((t) => /المفاهيم|الدرس|موقعالوحدة/.test(bitisik(t))) ? k - 1 : k;
+    // ünite adı hem giriş sayfasında hem ünitenin ilk sayfasında yazar: ikisinde ortak olan kısa satır
+    const uygun = (t) => /\p{L}{2}/u.test(t) && t.length <= 40 && !/الوحدة|^\d+$|الدرس|الاستماع|االستماع|المشاهدة|مختصر|مدخل|التقويم/.test(bitisik(t));
+    const girisSat = new Set(sat(k).map(bitisik));
+    const ad = (sat(k + 1).find((t) => uygun(t) && girisSat.has(bitisik(t))) || sat(k + 1).find(uygun) || "").replace(/\s+/g, " ").trim();
     return { no: j + 1, ad: ad || `${j + 1}. Ünite`, bas: bas0 + 1 - A.fark };
   });
-  // son ünite: sözlük, kaynaklar ya da cevap anahtarından bir önceki sayfada biter
   let son = N;
   for (let k = giris[giris.length - 1] + 1; k < N; k++)
-    if (sat(k).slice(0, 4).some((t) => /^(القاموس|المعجم|المراجع|مفتاح الأجوبة|مفتاح األجوبة)$/.test(t))) { son = k; break; }
+    if (sat(k).slice(0, 4).some((t) => /^(القاموس|المعجم|المراجع|مفتاحالأجوبة|مفتاحاألجوبة)$/.test(bitisik(t)))) { son = k; break; }
   U.forEach((u, j) => (u.son = j + 1 < U.length ? U[j + 1].bas - 1 : son - A.fark));
   return U;
 }
@@ -253,11 +265,47 @@ export async function isle(an, havuz, ilerle = () => {}) {
     s.svg = svgTemizle(s.svg);
     s.katman = !!s.svg;
     if (!s.katman) delete s.dosya.zemin2k;
+    for (const h of [...s.qr, ...s.baglanti]) h.etiket = yakinYazi(h, s.satirlar || [], s.olcu);
     delete s.satirlar;
     ilerle(++bitti, an.N, k, s);
     return s;
   })));
   return sayfalar;
+}
+
+/* karekodun yanındaki basılı etiket ("صوت 12", "Ses 12"): kutuya en yakın kısa satırlar */
+function yakinYazi(h, satirlar, olcu) {
+  if (!olcu) return "";
+  const [W, H] = olcu, m = Math.max(h.w * W / 100, h.h * H / 100);
+  const x0 = h.x * W / 100, y0 = h.y * H / 100, x1 = x0 + h.w * W / 100, y1 = y0 + h.h * H / 100;
+  const L = [];
+  for (const l of satirlar) {
+    const t = (l.t || "").trim();
+    if (!t || t.length > 45) continue;
+    const dx = Math.max(0, x0 - l.x1, l.x0 - x1), dy = Math.max(0, y0 - l.y1, l.y0 - y1);
+    const d = Math.hypot(dx, dy);
+    if (d <= 0.9 * m) L.push([d, t, l]);
+  }
+  L.sort((a, b) => a[0] - b[0]);
+  if (!L.length) return "";
+  // en yakın satır + onunla aynı yazı öbeğinden olanlar (iki satıra bölünmüş etiket: "رسوم / متحركة");
+  // yan taraftaki başka etiket alınmaz: üst üste duran ve yatayda örtüşen satırlar
+  const ob = [L[0]];
+  for (const c of L.slice(1)) {
+    if (ob.length >= 3) break;
+    const yakin = ob.some(([, , a]) => {
+      const sh = Math.min(a.y1 - a.y0, c[2].y1 - c[2].y0) || 1;
+      const ust = Math.max(0, c[2].y0 - a.y1, a.y0 - c[2].y1) <= 0.8 * sh;
+      const ort = Math.min(a.x1, c[2].x1) - Math.max(a.x0, c[2].x0) > 0.3 * Math.min(a.x1 - a.x0, c[2].x1 - c[2].x0);
+      return ust && ort;
+    });
+    if (yakin) ob.push(c);
+  }
+  ob.sort((a, b) => a[2].y0 - b[2].y0);
+  const t = ob.map((x) => x[1]).join(" ");
+  if (/\p{L}/u.test(t)) return t;
+  const ek = L.find((x) => !ob.includes(x));          // yalnız numaraysa ("12") en yakın yazılı satırla
+  return ek ? t + " " + ek[1] : t;
 }
 
 /* ------------------------------------------------------------ 3. paket kurma */
@@ -391,9 +439,17 @@ export async function paketKur(A, d, P, motor) {
       const eba = h.url.includes("eba.gov.tr");
       const pr = y - fark;
       const u = (A.uniteler.find((x) => x.bas <= pr && pr <= x.son) || { no: 0 }).no;
-      const et = eba ? "EBA" : "Bağlantı";
-      const no = kaynak.filter((q) => q.et === et).length + 1;
-      kaynak.push({ tur: "eba", no, ad: `${et} ${no} (s. ${pr})`, et, yol: h.url, s: pr, u });
+      const kz = d.malzeme && d.malzeme.get(n + "|" + h.url);   // öğretmenin dosyası (malzeme.js)
+      if (kz) {
+        for (const [ad, v] of kz.dosyalar) F.set(ad, v);
+        const et = kz.tur === "ses" ? "Ses" : kz.tur === "video" ? "Video" : kz.tur === "etkinlik" ? "Etkinlik" : "Belge";
+        const no = kaynak.filter((q) => q.et === et).length + 1;
+        kaynak.push({ tur: kz.tur, no, ad: kz.ad, et, yol: kz.yol, adres: h.url, s: pr, u });
+      } else {
+        const et = eba ? "EBA" : "Bağlantı";
+        const no = kaynak.filter((q) => q.et === et).length + 1;
+        kaynak.push({ tur: "eba", no, ad: `${et} ${no} (s. ${pr})`, et, yol: h.url, s: pr, u });
+      }
       (sayfa[String(y)] ||= []).push({ x: yuvarla(h.x, 2), y: yuvarla(h.y, 2), w: yuvarla(h.w, 2), h: yuvarla(h.h, 2), k: kaynak.length - 1, q: 1 });
     }
   }
@@ -431,7 +487,7 @@ export async function paketKur(A, d, P, motor) {
   F.set("cevapveri.js", enc.encode(js("KITAP_CEVAP", { kitap: P.kimlik, etkinlik: {} })));
   await indexYaz(A, P, toplam, F, motor.sablon);
   const dosyalar = [...F.keys()].sort();
-  F.set("dosyalar.js", enc.encode(js("DOSYALAR", { dosyalar: dosyalar.map((f) => [f, F.get(f).length]) })));
+  F.set("dosyalar.js", enc.encode(js("DOSYALAR", { dosyalar: dosyalar.map((f) => [f, boyutu(F.get(f))]) })));
   F.set("imsmanifest.xml", enc.encode(manifestYaz(P.kimlik + "-" + bugun.replace(/-/g, ""), P.baslik, dosyalar)));
   const kayip = {};
   for (const [n, y] of yaprak) { const q = d.sayfalar[n - 1].qrKayip || 0; if (q && !sayfa[String(y)]) kayip[y] = q; }
