@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kayıtlar — Dijital Kitap Hazırlayıcı</title>
+<style>
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f6f4ef; color: #222; }
+  header { background: #1f3a5f; color: #fff; padding: 14px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  input, select, button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #bbb; }
+  button { background: #f2b134; border-color: #d99a20; cursor: pointer; }
+  main { padding: 16px 20px; max-width: 1200px; }
+  .oturum { background: #fff; border-radius: 10px; margin: 0 0 14px; box-shadow: 0 1px 3px #0001; overflow: hidden; }
+  .oturum > h2 { font-size: 14px; margin: 0; padding: 8px 12px; background: #e8edf4; display: flex; gap: 14px; flex-wrap: wrap; }
+  .olay { display: grid; grid-template-columns: 70px 90px 1fr; gap: 10px; padding: 5px 12px; border-top: 1px solid #eee; }
+  .olay .s { color: #777; font-variant-numeric: tabular-nums; }
+  .olay .t { font-weight: 600; }
+  .olay.kirmizi { background: #fde8e6; } .olay.kirmizi .t { color: #b3261e; }
+  .olay.yesil .t { color: #1e7b34; }
+  details pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #f7f7f7; padding: 8px; max-height: 360px; overflow: auto; }
+  summary { cursor: pointer; }
+  .bos { color: #777; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kayıtlar</h1>
+  <input id="sifre" type="password" placeholder="Şifre" autocomplete="current-password">
+  <select id="son"><option value="1">Bugün</option><option value="3" selected>Son 3 gün</option><option value="7">Son 7 gün</option><option value="30">Son 30 gün</option></select>
+  <label><input id="yerel" type="checkbox"> yerel denemeleri de göster</label>
+  <button id="getir">Getir</button>
+  <span id="durum"></span>
+</header>
+<main id="liste"><p class="bos">Şifreyi yazıp "Getir"e basın.</p></main>
+<script>
+const $ = (id) => document.getElementById(id);
+$("sifre").value = localStorage.getItem("kitapKayitSifre") || "";
+const mb = (b) => b ? (b / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " MB" : "";
+const saat = (z) => new Date(z).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const gun = (z) => new Date(z).toLocaleDateString("tr-TR", { day: "numeric", month: "long", weekday: "short" });
+function tarayici(ua = "") {
+  const t = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : ua.slice(0, 20);
+  const s = /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Linux/.test(ua) ? "Linux" : "";
+  return t + (s ? " · " + s : "");
+}
+function ozet(k) {
+  switch (k.tur) {
+    case "acilis": return [`Sayfa açıldı · ${tarayici(k.tarayici)} · ekran ${k.ekran || "?"} · ${k.cekirdek || "?"} çekirdek`];
+    case "pdf": {
+      const u = k.uniteler || [];
+      return [`PDF: ${k.pdf} · ${k.sayfa} sayfa · ${mb(k.boyut)} · ${k.yon === "rtl" ? "Arapça" : "soldan sağa"} · ` +
+        (u.length ? `${u.length} ünite: ` + u.map((x) => `${x[0]}) ${x[1]}–${x[2]}`).join(", ") : "ÜNİTE BULUNAMADI"), u.length ? "" : "kirmizi"];
+    }
+    case "malzeme": return [`Klasör: ${(k.dosya || 0).toLocaleString("tr-TR")} dosya · ${mb(k.boyut)}`];
+    case "kur": return [`Hazırla: ${k.secim === "unite" ? "ünite ünite" : "tek dosya"} · ${(k.paketler || []).map((p) => p[0]).join(", ")}${k.malzeme ? " · öğretmen dosyalarıyla" : ""}`];
+    case "eslesme": return [`Karekod onayı: ${k.karekod} karekod · ` + Object.entries(k.renk || {}).map(([a, b]) => `${a} ${b}`).join(", ")];
+    case "claude": return k.hata ? [`Claude: hata (${k.hata})`, "kirmizi"] : [`Claude: ${k.karekod} karekod soruldu, ${k.bulunan} dosya önerdi · ${k.dosya} dosyalık liste · ${k.jeton ? (k.jeton.girdi + k.jeton.cikti).toLocaleString("tr-TR") + " jeton" : ""}`, "yesil"];
+    case "paket": return [`Paket kuruldu: ${k.zip} · ${k.ilk}–${k.son} · ${k.dosya} dosya · ${mb(k.boyut)} · ${k.sure} sn` + ((k.sorun || []).length ? ` · ${k.sorun.length} uyarı` : ""), (k.sorun || []).length ? "" : "yesil"];
+    case "kaydet": return [`İndirildi: ${k.zip} · ${mb(k.boyut)}${k.sure != null ? " · " + k.sure + " sn" : ""}`, "yesil"];
+    case "hata": return [`HATA (${k.yer}): ${k.mesaj || ""}`, "kirmizi"];
+    default: return [k.tur];
+  }
+}
+async function getir() {
+  const sifre = $("sifre").value.trim(); if (!sifre) return;
+  $("durum").textContent = "getiriliyor…";
+  const r = await fetch(`https://raufenc.com/api/kitap-kayit/?son=${$("son").value}&en=800`, { headers: { "x-kayit-sifre": sifre } });
+  if (r.status === 401) { $("durum").textContent = "Şifre yanlış."; return; }
+  const j = await r.json(); localStorage.setItem("kitapKayitSifre", sifre);
+  let K = j.kayitlar.filter((k) => k && k.zaman);
+  if (!$("yerel").checked) K = K.filter((k) => !/^(localhost|127\.0\.0\.1)/.test(k.site || "") && k.site !== "deneme");
+  $("durum").textContent = `${K.length} kayıt` + (j.toplam > j.kayitlar.length ? ` (en son ${j.kayitlar.length} / ${j.toplam})` : "");
+  const gruplar = new Map();
+  for (const k of K) { const a = k.oturum || "?"; if (!gruplar.has(a)) gruplar.set(a, []); gruplar.get(a).push(k); }
+  const L = [...gruplar.values()].sort((a, b) => b[0].zaman.localeCompare(a[0].zaman));
+  $("liste").innerHTML = L.length ? "" : '<p class="bos">Bu aralıkta kayıt yok.</p>';
+  for (const g of L) {
+    g.sort((a, b) => a.zaman.localeCompare(b.zaman));
+    const d = document.createElement("section"); d.className = "oturum";
+    const ac = g.find((k) => k.tarayici);
+    const kitap = (g.find((k) => k.tur === "pdf") || g.find((k) => k.kitap) || {});
+    d.innerHTML = `<h2><span>${gun(g[0].zaman)} ${saat(g[0].zaman)}</span><span>${kitap.pdf || kitap.kitap || "—"}</span><span>bilgisayar ${g[0].cihaz || "?"}</span><span>${ac ? tarayici(ac.tarayici) : ""}</span><span>${g[0].ip || ""}</span><span>sürüm ${g[0].surum || "?"}</span></h2>`;
+    for (const k of g) {
+      const [metin, sinif] = ozet(k);
+      const s = document.createElement("div"); s.className = "olay " + (sinif || "");
+      s.innerHTML = `<span class="s">${saat(k.zaman)}</span><span class="t">${k.tur}</span><details><summary></summary><pre></pre></details>`;
+      s.querySelector("summary").textContent = metin;
+      s.querySelector("pre").textContent = JSON.stringify(k, null, 1);
+      d.appendChild(s);
+    }
+    $("liste").appendChild(d);
+  }
+}
+$("getir").onclick = getir;
+$("sifre").addEventListener("keydown", (e) => e.key === "Enter" && getir());
+if ($("sifre").value) getir();
+</script>
+</body>
+</html>

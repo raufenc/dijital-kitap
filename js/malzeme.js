@@ -12,7 +12,7 @@
      zip yazılırken tek tek okunur.
    ============================================================ */
 import { unzipSync, deflateSync } from "../lib/fflate.js";
-import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=8";
+import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=9";
 
 export class Tembel {
   constructor(boyut, veri) { this.boyut = boyut; this.veri = veri; }   // veri(): Promise<Uint8Array|Blob>
@@ -90,10 +90,10 @@ export function eslestir(K, dosyalar) {
 }
 
 /* Claude'a yalnız eşleşmeyen karekodlar ve henüz kullanılmayan adaylar gider (yazı, dosya değil) */
-export async function claudeSor({ adres, sifre, kitap, yon, karekodlar, dosyalar }) {
+export async function claudeSor({ adres, sifre, kitap, yon, karekodlar, dosyalar, cihaz, oturum }) {
   const r = await fetch(adres, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sifre, kitap, yon, karekodlar: karekodlar.map((k) => ({ id: k.id, sayfa: k.sayfa, etiket: k.etiket, adres: k.adres, aday: k.aday || "" })), dosyalar }),
+    body: JSON.stringify({ sifre, kitap, yon, cihaz, oturum, karekodlar: karekodlar.map((k) => ({ id: k.id, sayfa: k.sayfa, etiket: k.etiket, adres: k.adres, aday: k.aday || "" })), dosyalar }),
   });
   const t = (await r.text()).trim();
   let j; try { j = JSON.parse(t); } catch (_) { throw new Error("yanıt okunamadı"); }

@@ -2,10 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=8";
-import { boyutu } from "./malzeme.js?v=8";
+import { svgTemizle } from "./svg.js?v=9";
+import { boyutu } from "./malzeme.js?v=9";
 
-export const SURUM = "8";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "9";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -145,6 +145,9 @@ function icindekilerOku(sayfaSatir, fark, N) {
    numarası 1'e dönen başlıklar. Kullanıcı arayüzde düzeltir. */
 /* Arapça kitaplarda içindekiler okunamaz (harekeler, ters glifler): her ünite "مدخل الوحدة" (ünite girişi) sayfasıyla açılır */
 const harekesiz = (t) => t.normalize("NFKC").replace(/[\p{M}\u0640\uFFFD]/gu, "");
+/* PDF'ten çıkan Arapça yazının iki bilinen bozukluğu: "لأ" bağlı harfi "أل" diye ters çıkar ("األماكن" → "الأماكن"),
+   kelime sonundaki "ية / ة" ayrı kelime gibi boşlukla düşer ("التاريخ ية" → "التاريخية") */
+export const arapcaOnar = (t) => t.replace(/ا([أإآ])ل/g, "ال$1").replace(/(\p{L}) (ية|ة|يه)(?=\s|$)/gu, "$1$2").replace(/(\p{L}) (ياح|يا)(?=ية)/gu, "$1$2");
 export function arapcaUnite(A, ozetSatir, N) {
   const sat = (k) => (ozetSatir[k] ? ozetSatir[k].satirlar.map((l) => harekesiz(l.t).trim()).filter(Boolean) : []);
   const bitisik = (t) => t.replace(/\s+/g, "");           // PDF'te bölünmüş kelimeler: "ا لوحدة"
@@ -166,7 +169,7 @@ export function arapcaUnite(A, ozetSatir, N) {
     const uygun = (t) => /\p{L}{2}/u.test(t) && t.length <= 40 && !/الوحدة|^\d+$|الدرس|الاستماع|االستماع|المشاهدة|مختصر|مدخل|التقويم/.test(bitisik(t));
     const girisSat = new Set(sat(k).map(bitisik));
     const ad = (sat(k + 1).find((t) => uygun(t) && girisSat.has(bitisik(t))) || sat(k + 1).find(uygun) || "").replace(/\s+/g, " ").trim();
-    return { no: j + 1, ad: ad || `${j + 1}. Ünite`, bas: bas0 + 1 - A.fark };
+    return { no: j + 1, ad: arapcaOnar(ad) || `${j + 1}. Ünite`, bas: bas0 + 1 - A.fark };
   });
   let son = N;
   for (let k = giris[giris.length - 1] + 1; k < N; k++)
@@ -175,12 +178,147 @@ export function arapcaUnite(A, ozetSatir, N) {
   return U;
 }
 
-function uniteOner(A, ozetSatir, icindekiler, N, cikis) {
-  if (cikis && cikis.length) {
-    const bir = cikis.filter((o) => o.page >= 0);
-    if (bir.length) return bir.map((o, k) => ({ no: k + 1, ad: o.title.trim(),
-      bas: o.page + 1 - A.fark, son: (k + 1 < bir.length ? bir[k + 1].page : N) - A.fark }));
+/* "1. ÜNİTE", "ÜNİTE 1", "BİRİNCİ ÜNİTE", "1. TEMA", "الوحدة الأولى" … yazılışlarından ünite numarası */
+const SIRA_TR = { "BİRİNCİ": 1, "İKİNCİ": 2, "ÜÇÜNCÜ": 3, "DÖRDÜNCÜ": 4, "BEŞİNCİ": 5, "ALTINCI": 6, "YEDİNCİ": 7, "SEKİZİNCİ": 8, "DOKUZUNCU": 9, "ONUNCU": 10 };
+const SIRA_AR = [["(ال|ا|)(أ|ا|إ|)ولى", 1], ["الثانية", 2], ["الثالثة", 3], ["الرابعة", 4], ["الخامسة", 5], ["السادسة", 6], ["السابعة", 7], ["الثامنة", 8], ["التاسعة", 9], ["العاشرة", 10]];
+const ANAHTAR = "(?:ÜN[İI]TE|UN[İI]TE|TEMA|MODÜL)";
+function uniteNo(t) {
+  // t: boşluksuz, büyük harf (tr), harekesiz
+  let m = t.match(new RegExp("^(\\d{1,2})\\.?" + ANAHTAR)) || t.match(new RegExp("^" + ANAHTAR + "[:.\\-]?(\\d{1,2})(?!\\d)"));
+  if (m) return { no: +m[1], boy: m[0].length };
+  m = t.match(new RegExp("^(" + Object.keys(SIRA_TR).join("|") + ")" + ANAHTAR));
+  if (m) return { no: SIRA_TR[m[1]], boy: m[0].length };
+  m = t.match(/^(\d{1,2})?الوحدة(\d{1,2})?/);
+  if (m) {
+    if (m[1] || m[2]) return { no: +(m[1] || m[2]), boy: m[0].length };
+    const kalan = t.slice(m[0].length);
+    for (const [re, n] of SIRA_AR) { const r = kalan.match(new RegExp("^" + re)); if (r) return { no: n, boy: m[0].length + r[0].length }; }
   }
+  return null;
+}
+const buyukHarf = (t) => harekesiz(rakam(t)).toLocaleUpperCase("tr");
+function guzelAd(t) {
+  t = t.replace(/[.…·_]{2,}.*$/, "").replace(/^[\s:.\-–—|]+|[\s:.\-–—|\d]+$/g, "").replace(/\s+/g, " ").trim();
+  if (t && t === t.toLocaleUpperCase("tr") && /\p{Ll}/u.test(t.toLocaleLowerCase("tr")) && /[A-ZÇĞİÖŞÜ]/.test(t))
+    t = t.toLocaleLowerCase("tr").replace(/(^|\s)(\p{L}+)/gu, (m, a, w) => a + (KUCUK.has(w) && a ? w : w[0].toLocaleUpperCase("tr") + w.slice(1)));
+  return t.slice(0, 70);
+}
+/* satırın yazısı ve satırdan çıkan ünite işareti */
+function satirUnite(ws) {
+  const metin = ws.map((w) => w.t.trim()).filter(Boolean).join(" ");
+  const ust = buyukHarf(metin), bit = ust.replace(/\s+/g, "");
+  const u = uniteNo(bit);
+  if (!u || u.no < 1 || u.no > 30) return null;
+  // işaretten sonra kalan yazı: yaklaşık olarak aynı sayıda boşluksuz harfi atla
+  let k = 0, i = 0; while (i < ust.length && k < u.boy) { if (!/\s/.test(ust[i])) k++; i++; }
+  return { no: u.no, metin, kalan: metin.slice(i), bit };
+}
+const SON_SAYFA = /^(CEVAPANAHTARI|CEVAPLAR|SÖZLÜK|KAYNAKÇA|KAYNAKLAR|YARARLANILANKAYNAKLAR|GÖRSELKAYNAKÇA|GENELAĞKAYNAKÇASI|القاموس|المعجم|المراجع|مفتاحالأجوبة|مفتاحاألجوبة)/;
+function sonuBul(U, sayfaSatir, A, N) {
+  const son = U[U.length - 1];
+  let bitis = A.sonBasili;
+  for (let k = son.bas + A.fark + 2; k < N; k++) {
+    const ilk = seritler(sayfaSatir[k].satirlar).slice(0, 4).map((ws) => buyukHarf(ws.map((w) => w.t).join("")).replace(/\s+/g, ""));
+    if (ilk.some((t) => SON_SAYFA.test(t))) { bitis = k - A.fark; break; }
+  }
+  U.forEach((u, j) => (u.son = j + 1 < U.length ? U[j + 1].bas - 1 : bitis));
+  return U;
+}
+/* sıralı numaralar: 1, 2, 3 … (her numaranın ilk geçtiği yer), sayfalar artan */
+function sirala(L) {
+  const U = []; let bekle = 1;
+  for (const g of L) {
+    if (g.no === bekle && (!U.length || g.bas > U[U.length - 1].bas)) { U.push(g); bekle++; }
+    else if (U.length && g.no === bekle - 1 && !U[U.length - 1].ad && g.ad) U[U.length - 1].ad = g.ad;
+  }
+  return U.length >= 2 ? U : null;
+}
+/* 1) içindekiler sayfalarında ünite satırları ve sayfa numaraları */
+const SAYILI = /[.…·_]{3,}\s*\d{1,4}\s*$|^\s*\d{1,4}\s*[.…·_]{3,}/;
+export function icindekilerUnite(A, sayfaSatir, N) {
+  const L = [];
+  const say = (t) => { const r = rakam(t).replace(/[.…·_]{2,}/g, " ").trim(); const m = r.match(/(?:^|\s)(\d{1,4})$/) || (A.yon === "rtl" ? r.match(/^(\d{1,4})(?:\s|$)/) : null); return m ? +m[1] : null; };
+  for (let i = 0; i < Math.min(24, N); i++) {
+    const S = seritler(sayfaSatir[i].satirlar);
+    const T = S.map((ws) => ws.map((w) => w.t.trim()).filter(Boolean).join(" "));
+    const B = T.map((t) => buyukHarf(t).replace(/\s+/g, ""));
+    // içindekiler sayfası mı: başlığı ya da en az 4 noktalı/sayılı satırı var
+    const ic = B.some((t) => /^(İÇİNDEKİLER|ICINDEKILER|المحتويات|الفهرس|فهرسالمحتويات)$/.test(t)) || T.filter((t) => SAYILI.test(rakam(t))).length >= 4;
+    if (!ic) continue;
+    const anahtarYalniz = (t) => /^(ÜN[İI]TE|UN[İI]TE|TEMA|MODÜL)$/.test(t);
+    S.forEach((ws, j) => {
+      let u = satirUnite(ws);
+      // yan sütunda ayrı ayrı yazılmış "1." ve "ÜNİTE"
+      // ("3. | DİNİN ANLAŞILMASI…" gibi: numara ve ad bir satırda, sayfa numarası yok, "ÜNİTE" yanda)
+      const yan = !u && B[j].match(/^(\d{1,2})\.?(?!\d)/);
+      if (yan && say(T[j]) == null) {
+        for (let d = -3; d <= 3; d++) if (d && B[j + d] && anahtarYalniz(B[j + d])) { u = { no: +yan[1], kalan: T[j].replace(/^\s*\d{1,2}\s*\.?\s*\|?/, "") }; break; }
+      }
+      if (!u || u.no < 1) return;
+      let s = say(u.kalan), ad = guzelAd(u.kalan);
+      for (let d = 1; d <= 6 && s == null; d++) {
+        if (!S[j + d] || satirUnite(S[j + d])) break;
+        if (/^\d{1,2}\.?$/.test(B[j + d]) || anahtarYalniz(B[j + d])) continue;
+        s = say(T[j + d]);
+      }
+      if (!/\p{L}{3}/u.test(ad)) {
+        // ünite adı: yakındaki sayısız, büyük harfli satır
+        for (const d of [-1, -2, 1, 2, -3, 3]) {
+          const t = T[j + d]; if (!t || /\d/.test(t) || anahtarYalniz(B[j + d]) || !/\p{L}{3}/u.test(t)) continue;
+          if (t === t.toLocaleUpperCase("tr") || A.yon === "rtl") { ad = guzelAd(t); break; }
+        }
+      }
+      if (s != null && s + A.fark > i + 1 && s + A.fark <= N) L.push({ no: u.no, ad: /\p{L}{3}/u.test(ad) ? ad : "", bas: s, sayfa: i });
+    });
+  }
+  L.sort((a, b) => a.bas - b.bas || a.no - b.no);
+  return sirala(L);
+}
+/* 2) kitabın içinde: ünite kapağı ya da sayfa başlığında "1. ÜNİTE" — her numaranın ilk geçtiği sayfa */
+export function sayfaUnite(A, sayfaSatir, N, bas) {
+  const L = [];
+  for (let k = bas; k < N; k++) {
+    const S = seritler(sayfaSatir[k].satirlar), bu = [];
+    S.forEach((ws, j) => {
+      // şerit bütün olarak ya da içindeki tek bir satır ("Ünite Pdf | 2. ÜNİTE" yan yana düşebilir)
+      const u = [ws, ...ws.map((w) => [w])].map(satirUnite).find((x) => x && x.bit.length <= 48);
+      if (!u) return;                                      // kısa satır: kapak ya da sayfa başlığı (metin içi "2. ünitede" değil)
+      let ad = guzelAd(u.kalan);
+      if (!/\p{L}{3}/u.test(ad) && S[j + 1]) ad = guzelAd(S[j + 1].map((w) => w.t.trim()).join(" "));
+      bu.push({ no: u.no, ad: /\p{L}{3}/u.test(ad) && ad.length <= 60 ? ad : "", bas: k + 1 - A.fark });
+    });
+    if (new Set(bu.map((g) => g.no)).size === 1) L.push(bu[0]);   // iki ayrı numara: içindekiler ya da tanıtım sayfası
+  }
+  return sirala(L);
+}
+
+function uniteOner(A, ozetSatir, icindekiler, N, cikis) {
+  const adla = (U) => U.map((u, k) => ({ no: k + 1, ad: u.ad || `${k + 1}. Ünite`, bas: Math.max(1, u.bas) }));
+  // 0) PDF yer imleri: yalnız düzgünse (en az 2, artan sayfa); ünite adı geçenler varsa yalnız onlar
+  if (cikis && cikis.length >= 2) {
+    let bir = cikis.filter((o) => o.page >= 0);
+    const un = bir.filter((o) => satirUnite([{ t: o.title }]));
+    if (un.length >= 2) bir = un;
+    const artan = bir.every((o, k) => k === 0 || o.page > bir[k - 1].page);
+    if (bir.length >= 2 && bir.length <= 30 && artan)
+      return sonuBul(adla(bir.map((o) => ({ ad: guzelAd((satirUnite([{ t: o.title }]) || {}).kalan || o.title), bas: o.page + 1 - A.fark }))), ozetSatir, A, N);
+  }
+  // Arapça kitaplarda "مدخل الوحدة" (ünite girişi) sayfaları en sağlamı
+  if (A.yon === "rtl") { const ar = arapcaUnite(A, ozetSatir, N); if (ar) return ar; }
+  // içindekilerdeki "ÜNİTE / TEMA" satırları ve kitabın içindeki ünite kapakları / sayfa başlıkları
+  const ic = icindekilerUnite(A, ozetSatir, N);
+  const sy = sayfaUnite(A, ozetSatir, N, Math.min(N - 1, 2));
+  if (ic && sy && ic.slice(0, sy.length).every((u, k) => Math.abs(u.bas - sy[k].bas) <= 3)) {
+    // ikisi tutuyor: kapak sayfasından başla, adı içindekilerden al; hangisi daha çok ünite bulduysa onun sayısı
+    const U = (sy.length >= ic.length ? sy : ic).map((u, k) => ({ ...u, bas: sy[k] ? sy[k].bas : u.bas, ad: (ic[k] && ic[k].ad) || (sy[k] && sy[k].ad) || u.ad }));
+    return sonuBul(adla(U), ozetSatir, A, N);
+  }
+  if (ic) return sonuBul(adla(ic), ozetSatir, A, N);
+  if (sy) return sonuBul(adla(sy), ozetSatir, A, N);
+  return eskiUniteOner(A, ozetSatir, icindekiler, N);
+}
+
+function eskiUniteOner(A, ozetSatir, icindekiler, N) {
   // içindekiler girdileri basılı sayfa sırasıyla; "1." ile başlayan her girdi yeni ünitenin ilk dersi
   const girdi = Object.values(icindekiler).flat().sort((a, b) => a.s - b.s);
   const baslar = [];
