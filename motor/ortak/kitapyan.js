@@ -1641,7 +1641,7 @@
 /* KALEM ARACI AYARI KAPATIR (30.11.2026) — öğretmen: "kalemde çarpıya basınca popup kaybolsun": şeritte araç seçilince açık kalem
    ayarları kutusu kapanır (kalem açık kalır) */
 (function () {
-  var KALIR = /^(tut|geri|ileri)$/;   /* KALEM KÜÇÜLÜNCE AYAR KAPANIR (30.11.2026): şeridi küçültmek de kapatır */
+  var KALIR = /^(tut|geri|ileri|ayar)$/;   /* v12.1: çark ayarları açar, kapatmasın */   /* KALEM KÜÇÜLÜNCE AYAR KAPANIR (30.11.2026): şeridi küçültmek de kapatır */
   document.addEventListener('click', function (e) {
     var b = e.target && e.target.closest ? e.target.closest('.kk-serit [data-kk]') : null;
     if (!b || KALIR.test(b.getAttribute('data-kk') || '')) return;

@@ -1,10 +1,10 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle, belgeSayfala } from "./fabrika.js?v=12";
-import { denetle } from "./denetim.js?v=12";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=12";
-import { etiketOku } from "./esle.js?v=12";
-import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=12";
-import { SURUM } from "./fabrika.js?v=12";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle, belgeSayfala } from "./fabrika.js?v=13";
+import { denetle } from "./denetim.js?v=13";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=13";
+import { etiketOku } from "./esle.js?v=13";
+import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=13";
+import { SURUM } from "./fabrika.js?v=13";
 surumAyarla(SURUM); hataYakala();
 kaydet("acilis", { ekran: `${screen.width}x${screen.height}`, dil: navigator.language, cekirdek: navigator.hardwareConcurrency || 0, bellek: navigator.deviceMemory || 0 });
 

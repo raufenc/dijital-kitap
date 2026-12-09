@@ -2703,6 +2703,9 @@
         '<button type="button" class="kk-s kk-a" data-kk="silgi" title="Silgi (E) · yine dokun: seçenekler" aria-label="Silgi" aria-pressed="false">' + svg(KK_IK.silgi) + '</button>' +
         '<button type="button" class="kk-s kk-a" data-kk="geri" title="Geri al (Ctrl+Z)" aria-label="Geri al">' + svg(KK_IK.geri) + '</button>' +
         '<button type="button" class="kk-s kk-a" data-kk="ileri" title="Yinele (Ctrl+Y)" aria-label="Yinele">' + svg(KK_IK.ileri) + '</button></span>' +
+        /* v12.1: ayarlar yalnız bu çarktan açılır (Kalem düğmesi artık yalnız açar / kapatır) */
+        '<span class="kk-sg kk-ayarg"><button type="button" class="kk-s kk-a kk-ayarb" data-kk="ayar" title="Kalem ayarları: kalınlık, fosforlu kalem, sayfayı temizle" aria-label="Kalem ayarları" aria-expanded="false">' +
+        svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>') + '</button></span>' +
         /* v12 — Rauf: "çarpı yanlış anlaşılıyor, direkt «kalemi kapat» desin" */
         '<span class="kk-sg kk-kapatg"><button type="button" class="kk-s kk-kalemkapat" data-kk="bitti" title="Kalemi kapat (Esc)" aria-label="Kalemi kapat">' +
         svg('<path d="M15.2 4.8l4 4L8.4 19.6 3.6 20.4l.8-4.8z"/><path d="M3 3l18 18"/>') + '<span>Kalemi kapat</span></button></span>';
@@ -2710,7 +2713,7 @@
     function kkAyarHtml() {
       var h = '<div class="kk-ay-bas"><b>Kalem ayarları</b>' +
         '<button type="button" class="kk-ay-x" data-kk="ayarx" title="Kapat" aria-label="Kalem ayarlarını kapat">✕</button>' +
-        '<button type="button" class="kk-ay-kapat" data-kk="bitti" title="Kalemi kapat (Esc)">Kalemi kapat</button></div>' +
+        '</div>' +
         '<button type="button" class="kk-ay-sat kk-takip" data-kk="takip" role="switch" aria-checked="true">' +
         '<span class="kk-ay-ad">Otomatik takip<small>Büyütünce şerit yazının yanında durur</small></span>' +
         '<i class="kk-anahtar" aria-hidden="true"></i></button>' +
@@ -2784,7 +2787,8 @@
       var a = KK.ayar, t = KK.tus;
       if (!a) return;
       var h = document.documentElement, yan = h.classList.contains('yanli') && window.innerWidth >= 760;
-      var ic = !!(t && t.parentNode && yan && !h.classList.contains('dar') && t.closest && t.closest('.ust'));
+      var ic = false;                                        /* v12.1: yan çubuğu aşağı itmesin; şeridin yanında açılır */
+      var pr = KK.palet && !KK.palet.hidden ? KK.palet.getBoundingClientRect() : null;
       if (ic) {                                              /* yan çubukta Kalem düğmesinin hemen altında */
         if (a.previousElementSibling !== t || a.parentNode !== t.parentNode) t.parentNode.insertBefore(a, t.nextSibling);
         a.classList.add('kk-ay-ic'); a.classList.remove('kk-ay-yuzen');
@@ -2797,7 +2801,11 @@
       var r = t.getBoundingClientRect(), W = window.innerWidth, Y = window.innerHeight, en = Math.min(292, W - 16);
       a.style.width = en + 'px';
       var x, y, boy = a.offsetHeight;
-      if (yan) { x = r.right + 10; y = r.top - 8; }                                   /* daraltılmış yan çubuk: düğmenin sağında */
+      if (pr && pr.width) {                                                            /* şeridin yanında (yuva solda) ya da üstünde (yuva altta) */
+        if (KK.palet.classList.contains('kk-yuva-sol') || KK.palet.classList.contains('kk-yuva-ic')) { x = pr.right + 10; y = pr.top; }
+        else { x = pr.left + pr.width / 2 - en / 2; y = pr.top - 10 - boy; }
+      }
+      else if (yan) { x = r.right + 10; y = r.top - 8; }                                   /* daraltılmış yan çubuk: düğmenin sağında */
       else {                                                                           /* üst çubuk: düğmenin altında */
         x = r.left + r.width / 2 - en / 2; y = r.bottom + 8;
         if (y + boy > Y - 8 && r.top - 8 - boy >= 8) y = r.top - 8 - boy;             /* altta yer yoksa üstünde */
@@ -2809,7 +2817,12 @@
 
     /* ---------- görünüm ---------- */
     function kkPaletGuncelle() {
-      if (KK.tus) { KK.tus.classList.toggle('aktif', KK.acik); KK.tus.setAttribute('aria-pressed', KK.acik ? 'true' : 'false'); }
+      if (KK.tus) {
+        KK.tus.classList.toggle('aktif', KK.acik); KK.tus.setAttribute('aria-pressed', KK.acik ? 'true' : 'false');
+        var ty = KK.tus.querySelector('span:not(.kk-ust-x)'); if (ty) ty.textContent = KK.acik ? 'Kalemi kapat' : 'Kalem';
+        KK.tus.title = KK.acik ? 'Kalemi kapat (P)' : 'Kalemle yaz (P)';
+      }
+      var ab = KK.palet && KK.palet.querySelector('[data-kk="ayar"]'); if (ab) { ab.classList.toggle('kk-secili', !!KK.ayarGor); ab.setAttribute('aria-expanded', KK.ayarGor ? 'true' : 'false'); }
       sahne.classList.toggle('kk-acik', KK.acik);
       sahne.classList.toggle('kk-silgi', KK.acik && KK.arac === 's');
       sahne.classList.toggle('kk-gez', KK.acik && KK.arac === 'g');
@@ -2967,8 +2980,35 @@
       return L;
     }
     function kkCakisir(a, b) { return a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t; }
+    /* ---------- KALEM YUVASI (v12.1, 9.12.2026) ----------
+       Rauf: "kalem mekanizması rezalet, açıldığı yer, tepkimesi … kalem yüzünden sayfa küçülmemeli,
+       tamamen sol panelde kalsın". Şerit sayfanın üstünde dolaşmaz, taşınmaz, kendi kendine yer
+       değiştirmez; kitap küçülmez:
+         · yan çubuk açık: araçlar yan çubukta, Kalem düğmesinin hemen altında (4 sütun)
+         · yan çubuk daraltılmış: çubuğun hemen sağında dikey
+         · dar ekran (telefon): en altta, sayfa çubuğunun üstüne biner */
+    function kkYuvaYerlestir() {
+      var p = KK.palet, H = document.documentElement, t = KK.tus;
+      var yan = H.classList.contains('yanli') && window.innerWidth >= 760;
+      var ic = yan && t && t.parentNode && t.closest && t.closest('.ust');      /* daraltılmış çubukta da içeride, tek sütun */
+      if (ic) { if (p.parentNode !== t.parentNode || p.previousElementSibling !== t) t.parentNode.insertBefore(p, t.nextSibling); }
+      else if (p.parentNode !== document.body) document.body.appendChild(p);
+      p.classList.add('kk-yuva');
+      p.classList.toggle('kk-yuva-ic', !!ic); p.classList.toggle('kk-yuva-dar', !!ic && H.classList.contains('dar'));
+      p.classList.toggle('kk-yuva-sol', yan && !ic);
+      p.classList.toggle('kk-yuva-alt', !yan);
+      p.classList.toggle('kk-dikey', yan && !ic); p.classList.remove('kk-dikey2', 'kk-kucuk');
+      p.style.transform = ''; p.style.left = ''; p.style.top = ''; p.style.bottom = '';
+      if (yan && !ic) {
+        var ust = document.querySelector('header.ust'), ux = ust ? ust.getBoundingClientRect().right : 0, h = p.offsetHeight;
+        p.style.left = Math.round(ux + 8) + 'px'; p.style.top = Math.round(Math.max(8, (window.innerHeight - h) / 2)) + 'px';
+      }
+      if (ic) try { p.scrollIntoView({ block: 'nearest' }); } catch (e) { }
+      KK.yer = { x: 0, y: 0, mod: 'yuva', w: p.offsetWidth, h: p.offsetHeight };
+    }
     function kkSeritYerlestir(hemen) {
       var p = KK.palet;
+      if (p && KK.acik && !p.hidden && !p.classList.contains('kk-izle')) { kkYuvaYerlestir(); return; }
       if (!p || !KK.acik || p.hidden || p.classList.contains('kk-izle')) return;
       if (kkTas && kkTas.oynadi) return;                           /* sürüklenirken */
       p.classList.toggle('kk-dikey', !!(KK.sabit && KK.sabit.k));
@@ -3210,6 +3250,7 @@
         kkTost(KK.takip ? 'Otomatik takip açık: büyütünce şerit yazdığın yerin yakınında durur' : 'Otomatik takip kapalı: şerit üstte durur');
       }
       else if (k === 'ayarx') { KK.ayarGor = false; kkPaletGuncelle(); }
+      else if (k === 'ayar') { KK.ayarGor = !KK.ayarGor; kkPaletGuncelle(); }
       else if (k === 'temizle') {
         if (!b.classList.contains('kk-emin')) { kkTemizOnay(b, true); return; }
         kkTemizOnay(b, false);
@@ -3376,8 +3417,8 @@
        kutusu kapalıysa onu açar, değilse kalemi kapatır. */
     function kkTusa(e) {
       if (kkYanki(e)) return;                                   /* Sınıf Ekranı: kalem kumandayla birlikte açılır (kkKipEsitle) */
-      if (!KK.acik) { KK.ayarGor = true; kkAc(); return; }
-      if (KK.ayar && !KK.ayarGor) { KK.ayarGor = true; kkPaletGuncelle(); return; }   /* KALEM AYARI ÇARPI: kapalı ayarlar yine açılır */
+      /* v12.1 — Rauf: "kalem mekanizması rezalet, açıldığı yer, tepkimesi": düğme yalnız açar / kapatır, ayarlar şeritteki çarktan */
+      if (!KK.acik) { KK.ayarGor = false; kkAc(); return; }
       kkKapat();
     }
     (function kalemTusu() {
@@ -3414,7 +3455,7 @@
       if (tus && (k === 'p' || k === 'P')) {
         e.preventDefault(); e.stopPropagation();
         if (kkYanki(e)) return;
-        if (KK.acik) kkKapat(); else { KK.ayarGor = true; kkAc(); }
+        if (KK.acik) kkKapat(); else { KK.ayarGor = false; kkAc(); }
         return;
       }
       if (!KK.acik) return;
