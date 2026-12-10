@@ -275,3 +275,16 @@ html.dar.kk-acik header.ust .yan-ilerleme { display: none !important; }
    görünür tutuyordu. Kapalı kalemin şeridi her düzende gizli kalır. */
 html .kk-serit[hidden], html .kk-serit.kk-yuva[hidden], html .kk-serit.kk-yuva-ic[hidden], html .kk-serit.kk-yuva-alt[hidden], html .kk-serit.kk-yuva-sol[hidden] { display: none !important; }
 html .kk-ayar[hidden] { display: none !important; }
+
+/* ==========================================================
+   KISITLI ÇERÇEVE (v16, 10.12.2026): DÖGEM yeni sekme açtırmaz → «Yeni sekmede aç» düğmeleri gizli
+   (html.kisitli, sablon.html'deki KITAP_ORTAM koyar)
+   ========================================================== */
+html.kisitli #etkinlikYeni, html.kisitli #belgeYeni, html.kisitli [data-kx="yeni"] { display: none !important; }
+
+/* TANI BİLGİSİ (v16) — Klavye kısayolları kutusunun aynısı, satırlar uzun yazı alır */
+.kx-tani .kx-ky-ic dl { grid-template-columns: max-content 1fr; }
+.kx-tani .kx-ky-ic dt { font-weight: 700; color: #44516a; white-space: nowrap; }
+.kx-tani .kx-ky-ic dd { margin: 0; word-break: break-word; font-size: 14px; }
+.kx-tani .kx-tani-not { margin: 0 0 10px; font-size: 14px; color: #5b6578; }
+.kx-menu .kx-tani-m { border-top: 1px solid rgba(0,0,0,.08); }

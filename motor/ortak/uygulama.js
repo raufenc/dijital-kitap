@@ -240,31 +240,28 @@
       yukleniyorGoster('#pEtkinlik', 'Etkinlik açılıyor…');
       var fr = $('#etkinlikCerceve');
       fr.onload = function () { yukleniyorGizle('#pEtkinlik'); };
-      /* 9.12.2026: 500 dosya sınırı için paketlenmiş etkinlik (pak/ + kitap-sw.js): yardımcı hazır olunca açılır;
-         bu tarayıcıda kurulamazsa etkinliğin internetteki (EBA) adresi gösterilir */
-      var paketli = window.KITAP_PAKET && (window.KITAP_PAKETLI || []).some(function (o) { return k.yol.indexOf(o) === 0; });
-      if (paketli) {
-        $('#etkinlikYeni').href = k.adres || k.yol;
-        var istek = fr.__istek = (fr.__istek || 0) + 1;
-        window.KITAP_PAKET.then(function (ok) {
-          if (fr.__istek !== istek) return;
-          if (ok) { fr.src = k.yol; return; }
-          yukleniyorGizle('#pEtkinlik');
-          fr.removeAttribute('src');
-          fr.srcdoc = '<div style="font:16px/1.5 system-ui,sans-serif;padding:32px;text-align:center;color:#333">' +
-            'Bu etkinlik bu tarayıcıda kitabın içinden açılamadı.' +
-            (k.adres ? '<br><br><a href="' + String(k.adres).replace(/"/g, '&quot;') + '" target="_blank" rel="noopener" style="display:inline-block;padding:10px 18px;background:#1f6feb;color:#fff;border-radius:8px;text-decoration:none">Etkinliği internetten aç</a>' : '') + '</div>';
-        });
-      } else {
-        fr.removeAttribute('srcdoc');
-        fr.src = k.yol;
-      }
+      fr.removeAttribute('srcdoc');                         /* v16: etkinlikler paketsiz (pak + service worker kalktı) */
+      fr.src = k.yol;
       sesDurdur();
       return;
     }
     if (k.tur === 'eba') {
       if (!navigator.onLine) { tost('EBA içeriği için internet bağlantısı gerekir'); return; }
-      window.open(k.yol, '_blank', 'noopener');
+      var O = window.KITAP_ORTAM;
+      if (!O || !O.ac) { window.open(k.yol, '_blank', 'noopener'); return; }
+      if (O.ac(k.yol)) return;
+      /* v16: DÖGEM çerçevesi yeni sekme açtırmaz (allow-popups yok) → adres ve karekod yolu kitabın içinde gösterilir */
+      panelAc('#pEtkinlik');
+      $('#etkinlikBaslik').textContent = k.ad + (k.s ? ' · s. ' + k.s : '');
+      var fr2 = $('#etkinlikCerceve'); fr2.onload = null; fr2.removeAttribute('src');
+      var kc = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
+      fr2.srcdoc = '<div style="font:17px/1.55 system-ui,sans-serif;padding:36px 28px;max-width:640px;margin:auto;color:#24303f">' +
+        '<p style="font-size:20px;font-weight:700;margin:0 0 12px">Bu içerik internette</p>' +
+        '<p style="margin:0 0 14px">Kitabın bulunduğu sayfa yeni sekme açmaya izin vermiyor. ' +
+        (k.s ? 'Kitabın ' + k.s + '. sayfasındaki karekodu telefonunuzla okutun' : 'Sayfadaki karekodu telefonunuzla okutun') +
+        ' ya da aşağıdaki adresi tarayıcınıza yazın.</p>' +
+        '<p style="margin:0;padding:12px 14px;background:#f1f4f8;border-radius:10px;word-break:break-all;user-select:all;-webkit-user-select:all;font-family:ui-monospace,monospace;font-size:15px">' + kc(k.yol) + '</p></div>';
+      sesDurdur();
     }
   }
   function sesCal(i) {

@@ -1,10 +1,10 @@
 /* Dijital Kitap Hazırlayıcı — arayüz (öğretmen için üç adım: PDF → kontrol → indir) */
-import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle, belgeSayfala } from "./fabrika.js?v=15";
-import { denetle } from "./denetim.js?v=15";
-import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=15";
-import { etiketOku } from "./esle.js?v=15";
-import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=15";
-import { SURUM } from "./fabrika.js?v=15";
+import { Havuz, analiz, isle, motorYukle, paketKur, zipYap, paketler, kisaAd, isciSayisi, paketle, belgeSayfala, bol, BOYUT_SINIRI, DOSYA_SINIRI } from "./fabrika.js?v=16";
+import { denetle } from "./denetim.js?v=16";
+import { klasorOku, karekodListesi, eslestir, claudeSor, kaynakHazirla, kaynakAdi, zipAkit, Tembel, boyutu } from "./malzeme.js?v=16";
+import { etiketOku } from "./esle.js?v=16";
+import { kaydet, hataYakala, cihaz, oturum, surumAyarla } from "./kayit.js?v=16";
+import { SURUM } from "./fabrika.js?v=16";
 surumAyarla(SURUM); hataYakala();
 kaydet("acilis", { ekran: `${screen.width}x${screen.height}`, dil: navigator.language, cekirdek: navigator.hardwareConcurrency || 0, bellek: navigator.deviceMemory || 0 });
 
@@ -183,8 +183,8 @@ function paketSecenekleri(ilk = false) {
   const uL = paketler(A, an.N, { uniteler: true, kapaktan: $("pKapak").checked });
   const rb = document.querySelector("input[name=paket][value=butun]"), ru = document.querySelector("input[name=paket][value=unite]");
   ru.disabled = !uL.length;
-  /* 9.12.2026: DÖGEM 1811 dosyalık paketi kabul etti; 500 artık sınır değil, yalnız bilgi */
-  $("butunNot").textContent = `Tek zip dosyası · yaklaşık ${sayi(tahminiDosya(butun))} dosya`;
+  /* v16 (10.12.2026): DÖGEM paket başına en çok 300 MB; aşan dosya kurulurken kısımlara bölünür */
+  $("butunNot").textContent = `Tek zip dosyası · yaklaşık ${sayi(tahminiDosya(butun))} dosya · 300 MB'ı aşarsa kısımlara bölünür`;
   $("butunNot").className = "";
   const bs = (n) => (n <= A.fark ? "kapak" : `s. ${n - A.fark}`);
   $("uniteNot").textContent = uL.length
@@ -198,7 +198,7 @@ function paketSecenekleri(ilk = false) {
 async function kur() {
   const A = ayarlar();
   const secim = document.querySelector("input[name=paket]:checked").value;
-  const L = secim === "unite" ? paketler(A, an.N, { uniteler: true, kapaktan: $("pKapak").checked }) : paketler(A, an.N, { butun: true });
+  let L = secim === "unite" ? paketler(A, an.N, { uniteler: true, kapaktan: $("pKapak").checked }) : paketler(A, an.N, { butun: true });
   if (!L.length) return;
   calisiyor = true; $("kur").disabled = true;
   kaydet("kur", { kitap: A.ad, secim, kapaktan: $("pKapak").checked, malzeme: malzeme ? malzeme.size : 0,
@@ -248,6 +248,17 @@ async function kur() {
       }
     }
     const motor = await motorYukle();
+    /* v16: DÖGEM sınırı (300 MB, ~500 dosya): aşan dosya sayfa aralıklarına bölünür */
+    {
+      const q = new URLSearchParams(location.search);          // deneme: ?sinirDosya=40&sinirMB=5 (test/denetim.mjs)
+      const sinir = { b: q.has("sinirMB") ? +q.get("sinirMB") * 1e6 : BOYUT_SINIRI, f: q.has("sinirDosya") ? +q.get("sinirDosya") : DOSYA_SINIRI };
+      const L2 = L.flatMap((P) => bol(A, { sayfalar: islenmis, malzeme: malzemeKaynak }, P, motor, sinir));
+      if (L2.length > L.length) {
+        kaydet("bol", { kitap: A.ad, once: L.length, sonra: L2.length, kisim: L2.map((P) => [P.kimlik, P.ilk, P.son, Math.round((P.tahmin || {}).b / 1e6), (P.tahmin || {}).f]) });
+        durum(`DÖGEM'e sığsın diye ${sayi(L2.length)} zip dosyasına bölünüyor`);
+      }
+      L = L2;
+    }
     const tDen = performance.now();
     for (let k = 0; k < L.length; k++) {
       const P = L[k], pay = 0.35 / L.length, bas = 0.65 + k * pay;
@@ -268,7 +279,7 @@ async function kur() {
         ({ F, rapor } = await paketKur(A, { sayfalar: islenmis, malzeme: malzemeKaynak }, P, motor));
         d = await denetle({ F, rapor, an, havuz, haber });
       }
-      // 500 dosya sınırı: gerekirse etkinlik klasörleri tek dosyalara paketlenir (önizleme paketsiz F ile)
+      // sayfa katmanları gruplara (katman/p); etkinlikler olduğu gibi (v16: pak + service worker kalktı)
       const pk = paketle(F, P);
       const Fz = pk.F;
       rapor.dosya = Fz.size; if (pk.paketlenen.length) rapor.paketlenen = pk.paketlenen;
@@ -341,7 +352,9 @@ function sonucKarti(P, rapor, zip, d, A, F) {
   const agir = bul.filter((b) => b[0]), hafif = bul.filter((b) => !b[0]);
   const kayip = Object.keys(rapor.okunamayan_karekod || {}).map((y) => +y - rapor.fark);
   if (kayip.length) hafif.push([false, `Şu sayfalarda karekoda benzeyen ama okunamayan bir şey var: ${kayip.join(", ")}. Bakmanızı öneririz.`]);
-  if (F.size > 500) hafif.push([false, `Bu zip'te ${sayi(F.size)} dosya var; DÖGEM 500'den fazla dosyalı paketi kabul etmeyebilir. "Her ünite ayrı dosya" seçeneğiyle yeniden hazırlayın.`]);
+  { const bayt = zip ? zip.length : [...F.values()].reduce((t, v) => t + boyutu(v), 0);
+    if (bayt > 300e6) agir.unshift([true, `Bu zip ${mb(bayt)}; DÖGEM en çok 300 MB kabul ediyor. Bu kısımdaki öğretmen dosyalarından bazılarını çıkarıp yeniden hazırlayın.`]);
+    if (F.size > DOSYA_SINIRI + 20) hafif.push([false, `Bu zip'te ${sayi(F.size)} dosya var; DÖGEM 500'den fazla dosyalı paketi kabul etmeyebilir.`]); }
   const tur = agir.length ? "kotu" : hafif.length ? "dikkat" : "iyi";
   const div = document.createElement("article"); div.className = "sonuc " + tur;
   const ikon = tur === "kotu" ? "!" : tur === "dikkat" ? "i" : "";
@@ -353,7 +366,7 @@ function sonucKarti(P, rapor, zip, d, A, F) {
     <p class="yukle">DÖGEM'e yüklerken zip dosyasını açmayın; olduğu gibi SCORM paketi olarak yükleyin.</p>`;
   div.querySelector("h3").textContent = P.baslik;
   div.querySelector(".sonuc-ust p").textContent = tur === "iyi" ? "Hazır. Bütün denetimlerden geçti." : tur === "dikkat" ? "Hazır. Birkaç yere bakmanızı öneririz." : "Bu dosya henüz yüklenmeye hazır değil.";
-  const ozet = [`${sayi(o.sayfa)} sayfa`, `${sayi(o.karekod_dogru)} karekod düğmesi`, o.icindekiler_dogru ? `${sayi(o.icindekiler_dogru)} içindekiler bağlantısı` : null,
+  const ozet = [P.kisim ? `${P.kisim[0]}. kısım / ${P.kisim[1]} · ${P.ilk <= A.fark ? "kapak" : "s. " + (P.ilk - A.fark)}${P.son > A.fark && P.son > P.ilk ? "–" + (P.son - A.fark) : ""}` : null, `${sayi(o.sayfa)} sayfa`, `${sayi(o.karekod_dogru)} karekod düğmesi`, o.icindekiler_dogru ? `${sayi(o.icindekiler_dogru)} içindekiler bağlantısı` : null,
     A.uniteler.filter((u) => u.no > 0 && u.son >= P.ilk - A.fark && u.bas <= P.son - A.fark).length ? `${A.uniteler.filter((u) => u.no > 0 && u.son >= P.ilk - A.fark && u.bas <= P.son - A.fark).length} ünite` : null,
     `${sayi(F.size)} dosya` + (rapor.paketlenen ? ` (${rapor.paketlenen.length} etkinlik tek dosyada)` : ""), mb(zip ? zip.length : [...F.values()].reduce((t, v) => t + boyutu(v), 0))].filter(Boolean);
   for (const t of ozet) { const li = document.createElement("li"); li.textContent = t; div.querySelector(".ozet").appendChild(li); }

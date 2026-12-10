@@ -1,11 +1,11 @@
 /* DÖGEM Flipbook Fabrikası — tarayıcı sürümü, ana akış.
-   M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
+   eski M1 fabrika.py'nin birebir karşılığı (artık tek kaynak bu depo): analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=15";
-import { boyutu, Tembel } from "./malzeme.js?v=15";
+import { svgTemizle } from "./svg.js?v=16";
+import { boyutu, Tembel } from "./malzeme.js?v=16";
 
-export const SURUM = "15";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "16";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
@@ -638,7 +638,7 @@ export async function paketKur(A, d, P, motor) {
   const bugun = new Date().toISOString().slice(0, 10);
   const veri = { ad: P.baslik, alt: A.alt || "", yon: A.yon, toplam, fark, sonBasili: Math.min(A.sonBasili, son - A.fark),
     oran: yuvarla(A.boy / A.en, 4), uniteler: unite, sayfa, kaynak,
-    anahtar: P.kimlik.replace(/-/g, "_") + "_sonSayfa", olay: P.kimlik, zipKlasor: P.baslik, zipAd: P.kimlik, pinch: "akici" };
+    anahtar: P.kimlik.replace(/-/g, "_") + "_sonSayfa", olay: P.kimlik, zipKlasor: P.baslik, zipAd: P.kimlik, pinch: "akici", motor: SURUM };
   if (metin) veri.metin = metin;
   F.set("veri.js", enc.encode(`/* Fabrika üretti (${bugun}, tarayıcı): elle düzenleme, ayarları değiştirip yeniden kur */\n` + js("KITAP_VERI", veri)));
   const konular = (A.konular || []).filter((q) => ilk <= q.s + A.fark && q.s + A.fark <= son);
@@ -662,64 +662,76 @@ export async function paketKur(A, d, P, motor) {
   return { F, rapor: { paket: P.kimlik, baslik: P.baslik, sayfa: toplam, katmansiz: yok, karekod: kaynak.length, sira, okunamayan_karekod: kayip, dosya: F.size, yaprak: Object.fromEntries(yaprak), fark } };
 }
 
-/* ------------------------------------------------------------ 500 dosya sınırı: etkinlik klasörlerini paketleme
-   DÖGEM paket başına ~500 dosya kabul ediyor. Öğretmenin HTML etkinlikleri (Storyline vb.) klasör başına onlarca
-   dosya: her biri tek bir pak/NNN.pak dosyasına art arda yazılır, yerleri pak/dizin.json'da. Kitap açılınca
-   kitap-sw.js (service worker) kurulur; etkinlik çerçevesinin istediği her dosyayı pak'tan parça okuyarak verir
-   (sunucu Range desteklemezse pak'ı bir kez bütün indirir). Tarayıcı izin vermezse etkinlik EBA adresinden açılır.
-   Ses, video ve belgeler paketlenmez (yeni sekmede de açılabilsinler). */
+/* ------------------------------------------------------------ DÖGEM SINIRLARI (v16, 10.12.2026)
+   Rauf: paket en çok 300 MB. Dosya sayısı (~500, Aralık) kesin değil, yine de gözetilir.
+   DÖGEM kitabı sandbox="allow-scripts allow-downloads" çerçevede açar: service worker yok. v10'daki
+   "etkinlik klasörlerini pak'a koy + kitap-sw.js" yolu orada çalışmıyordu (etkinlik açılmıyordu): kaldırıldı.
+   Sınırı aşan paket sayfa aralıklarına bölünür (bol); DÖGEM'in kendi içerikleri de ders ders.
+   Her parça kitabın kapağıyla açılır; kesim tercihen yeni bir çift sayfanın başına denk getirilir. */
+export const BOYUT_SINIRI = 285e6;   // 300 MB'ın altında pay (zip başlıkları, ölçü farkı)
 export const DOSYA_SINIRI = 480;
-const KITAP_SW = `/* kitap-sw.js — paketlenmiş etkinlik dosyalarını pak/ içinden verir (Dijital Kitap Hazırlayıcı) */
-var TIP = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
-  json: 'application/json', xml: 'application/xml', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
-  webp: 'image/webp', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm',
-  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', vtt: 'text/vtt' };
-var dizin = null, tam = new Map();
-function dizinAl() {
-  if (!dizin) dizin = fetch(new URL('pak/dizin.json', self.registration.scope).href, { cache: 'no-cache' })
-    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(function (e) { dizin = null; throw e; });
-  return dizin;
+const GRUP_TAHMIN = 4 << 20;          // katmanTopla grubu (GRUP_BOY ile aynı)
+
+function sayfaMaliyet(d, n) {
+  const s = d.sayfalar[n - 1];
+  if (!s) return { b: 0, f: 0, dosya: new Map() };
+  const kat = s.katman ? (s.svg ? s.svg.length * 1.05 : 0) + boyutu(s.dosya.zemin2k || new Uint8Array(0)) : 0;
+  const m = { b: boyutu(s.dosya.sayfa) + kat, f: 1 + kat / GRUP_TAHMIN, dosya: new Map() };
+  const goruldu = new Set();
+  for (const h of [...(s.qr || []), ...(s.baglanti || [])]) {
+    if (goruldu.has(h.url)) continue; goruldu.add(h.url);
+    const kz = d.malzeme && d.malzeme.get(n + "|" + h.url);
+    if (kz) for (const [ad, v] of kz.dosyalar) m.dosya.set(ad, boyutu(v));
+  }
+  return m;
 }
-self.addEventListener('install', function (e) { self.skipWaiting(); e.waitUntil(dizinAl().catch(function () {})); });
-self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
-function parca(pak, a, b) {
-  if (tam.has(pak)) return tam.get(pak).then(function (buf) { return buf.slice(a, b + 1); });
-  return fetch(pak, { headers: { Range: 'bytes=' + a + '-' + b } }).then(function (r) {
-    if (r.status === 206) return r.body;
-    if (!r.ok) throw new Error(r.status);
-    var p = r.arrayBuffer(); tam.set(pak, p);       // sunucu parça vermiyor: pak bir kez bütün iner
-    return p.then(function (buf) { return buf.slice(a, b + 1); });
-  });
-}
-self.addEventListener('fetch', function (e) {
-  var req = e.request; if (req.method !== 'GET') return;
-  var kok = new URL(self.registration.scope), u = new URL(req.url);
-  if (u.origin !== kok.origin || u.pathname.indexOf(kok.pathname) !== 0) return;
-  var yol; try { yol = decodeURIComponent(u.pathname.slice(kok.pathname.length)); } catch (h) { return; }
-  if (yol.indexOf('kaynak/') !== 0) return;
-  e.respondWith(dizinAl().then(function (d) {
-    var g = d.dosya[yol];
-    if (!g) return fetch(req);
-    var boy = g[2], s = 0, t = boy - 1, kismi = false, m = /bytes=(\\d*)-(\\d*)/.exec(req.headers.get('range') || '');
-    if (m && (m[1] || m[2])) {
-      kismi = true;
-      if (m[1]) { s = +m[1]; if (m[2]) t = Math.min(+m[2], boy - 1); } else s = Math.max(0, boy - +m[2]);
-      if (s > t) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + boy } });
+/* P'yi sınırlara sığan parçalara böler. Döner: [{...P, ilk, son, kapak, kimlik, baslik, parca, kisim:[i,k]}] */
+export function bol(A, d, P, motor, sinir = { b: BOYUT_SINIRI, f: DOSYA_SINIRI }) {
+  let tb = 1.5e6, tf = 14;                                   // üretilen dosyalar (veri, arama, dosyalar, index …)
+  for (const v of motor.dosya.values()) { tb += boyutu(v); tf++; }
+  const c = new Map();
+  const maliyet = (n) => { if (!c.has(n)) c.set(n, sayfaMaliyet(d, n)); return c.get(n); };
+  const olc = (ilk, son, kapak) => {
+    const M = new Map(); let b = tb, f = tf;
+    const ekle = (n) => { if (n < 1) return; const m = maliyet(n); b += m.b; f += m.f; for (const [ad, boy] of m.dosya) if (!M.has(ad)) { M.set(ad, boy); b += boy; f++; } };
+    if (kapak && ilk > 1) ekle(1);
+    if (ilk > 1) ekle(ilk - 1);                              // çift sayfa için bir önceki sayfa gelebilir
+    for (let n = ilk; n <= son; n++) ekle(n);
+    return { b, f: Math.ceil(f) };
+  };
+  const sigar = (o, cap) => o.b <= Math.min(cap, sinir.b) && o.f <= sinir.f;
+  const kapakVar = A.fark >= 1;
+  const butun = olc(P.ilk, P.son, P.kapak);
+  if (sigar(butun, Infinity)) return [P];
+  const ciftBasi = (n) => (n - A.fark) % 2 === 0;           // kapaklı parça çift basılı sayfayla başlarsa araya sayfa girmez
+  const dilimle = (cap) => {
+    const L = []; let bas = P.ilk;
+    while (bas <= P.son) {
+      const kapak = L.length ? kapakVar : P.kapak;
+      let son = bas;
+      while (son < P.son && sigar(olc(bas, son + 1, kapak), cap)) son++;
+      if (son < P.son && son > bas + 1 && !ciftBasi(son + 1) && sigar(olc(bas, son - 1, kapak), cap)) son--;
+      L.push([bas, son, kapak, olc(bas, son, kapak)]);
+      bas = son + 1;
     }
-    var h = { 'Content-Type': TIP[(yol.split('.').pop() || '').toLowerCase()] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Content-Length': String(t - s + 1) };
-    if (kismi) h['Content-Range'] = 'bytes ' + s + '-' + t + '/' + boy;
-    return parca(new URL('pak/' + d.pak[g[0]], kok).href, g[1] + s, g[1] + t).then(function (govde) {
-      return new Response(govde, { status: kismi ? 206 : 200, headers: h });
-    });
-  }).catch(function () { return fetch(req); }));
-});
-`;
-const PAKET_BASLAT = (onekler) => `<script>/* paketlenmiş etkinlikler için service worker (kitap-sw.js) */
-window.KITAP_PAKETLI=${JSON.stringify(onekler)};
-window.KITAP_PAKET=(function(){try{if(!('serviceWorker' in navigator)||!window.isSecureContext)return Promise.resolve(false);
-return navigator.serviceWorker.register('kitap-sw.js',{scope:'./'}).then(function(){return Promise.race([navigator.serviceWorker.ready.then(function(){return true;}),new Promise(function(ok){setTimeout(function(){ok(false);},10000);})]);}).catch(function(){return false;});}catch(h){return Promise.resolve(false);}})();
-</script>
-`;
+    return L;
+  };
+  let L = dilimle(Infinity);
+  // dengele: aynı parça sayısıyla en büyük parçayı küçült (son parça kırıntı kalmasın)
+  let lo = 0, hi = sinir.b;
+  for (let i = 0; i < 24 && hi - lo > 2e5; i++) {
+    const orta = (lo + hi) / 2, D = dilimle(orta);
+    if (D.length <= L.length && D.every((x) => sigar(x[3], Infinity))) hi = orta; else lo = orta;
+  }
+  const D = dilimle(hi);
+  if (D.length <= L.length && D.every((x) => sigar(x[3], Infinity))) L = D;
+  const k = L.length;
+  return L.map(([ilk, son, kapak, o], i) => ({
+    ...P, ilk, son, kapak, kimlik: `${P.kimlik}-${i + 1}`,
+    baslik: `${P.baslik} (${i + 1}/${k})`, parca: P.parca ? `${P.parca} · ${i + 1}. kısım` : `${i + 1}. kısım`,
+    kisim: [i + 1, k], tahmin: o, asiri: !sigar(o, Infinity),
+  }));
+}
 /* F: paketKur'un dosyaları. Sınırın altındaysa aynen döner. */
 /* ÖĞRETMENİN PDF'LERİ (v12, 9.12.2026) — Rauf: "pdf okuyucu sıkıntılı … önce açılsın, isterse indirir".
    Tabletin / akıllı tahtanın PDF göstericisine güvenilmez: her PDF'in sayfaları kurulurken WebP'ye
@@ -810,46 +822,9 @@ export function katmanTopla(F, P) {
   return F2;
 }
 
-export function paketle(F0, P, sinir = DOSYA_SINIRI) {
-  const F = katmanTopla(F0, P);
-  if (F.size <= sinir) return { F, paketlenen: [] };
-  const gruplar = new Map();
-  for (const ad of F.keys()) {
-    const m = ad.match(/^(kaynak\/etkinlik\/[^/]+\/)/);
-    if (m) { if (!gruplar.has(m[1])) gruplar.set(m[1], []); gruplar.get(m[1]).push(ad); }
-  }
-  const sirali = [...gruplar].filter(([, g]) => g.length > 1).sort((a, b) => b[1].length - a[1].length);
-  let sayi = F.size + 3;                         // + kitap-sw.js, pak/dizin.json, (dosyalar.js zaten var)
-  const secilen = [];
-  for (const [onek, g] of sirali) { if (sayi <= sinir) break; secilen.push([onek, g]); sayi -= g.length - 1; }
-  if (!secilen.length) return { F, paketlenen: [] };
-  const paketli = new Set(secilen.flatMap(([, g]) => g));
-  const F2 = new Map([...F].filter(([ad]) => !paketli.has(ad)));
-  const durum = { surum: 1, pak: [], dosya: {} };
-  secilen.forEach(([onek, g], j) => {
-    const ad = String(j + 1).padStart(3, "0") + ".pak";
-    durum.pak.push(ad);
-    const tahmin = g.reduce((t, a) => t + boyutu(F.get(a)), 0);
-    F2.set("pak/" + ad, new Tembel(tahmin, async () => {
-      const parcalar = []; let konum = 0;
-      for (const a of g.sort()) {
-        let v = F.get(a); if (v instanceof Tembel) v = await v.veri();
-        const b = v instanceof Blob ? v.size : (v.byteLength ?? v.length);
-        durum.dosya[a] = [j, konum, b]; konum += b; parcalar.push(v);
-      }
-      return new Blob(parcalar);
-    }));
-  });
-  // dizin, paklardan SONRA yazılır ("pak/001.pak" < "pak/dizin.json"): yerler paklar okunurken dolar
-  F2.set("pak/dizin.json", new Tembel(80 * paketli.size, async () => {
-    if (Object.keys(durum.dosya).length !== paketli.size) throw new Error("pak dizini eksik");
-    return enc.encode(JSON.stringify(durum));
-  }));
-  F2.set("kitap-sw.js", enc.encode(KITAP_SW));
-  const idx = new TextDecoder().decode(F.get("index.html"));
-  F2.set("index.html", enc.encode(idx.replace("</head>", PAKET_BASLAT(secilen.map(([o]) => o)) + "</head>")));
-  listeYaz(F2, P);
-  return { F: F2, paketlenen: secilen.map(([o, g]) => [o, g.length]) };
+export function paketle(F0, P) {
+  /* v16: yalnız sayfa katmanları gruplanır (katman/p/NN.pak, motor Range'le okur); etkinlikler olduğu gibi kalır */
+  return { F: katmanTopla(F0, P), paketlenen: [] };
 }
 
 export function zipYap(F) {

@@ -5,6 +5,44 @@
 <!-- Arapça 9 (site) — Meb/Komisyon 9 Flipbook'tan _kaynak/uretici/komisyon9SiteKur.py üretir (06.12.2026); elle düzenleme -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover">
+<script>/* KISITLI ÇERÇEVE (v16, 10.12.2026): DÖGEM kitabı sandbox="allow-scripts allow-downloads" çerçevede
+   (allow-same-origin YOK) açar: localStorage, IndexedDB ve service worker SecurityError verir, yeni sekme açılmaz.
+   Depo yasaksa oturum boyu bellekte tutulan bir depo konur (kalem, kaldığı sayfa, ayarlar o ders boyunca kalır);
+   hatalar tanı paneli için toplanır. ES5. */
+(function () {
+  var O = window.KITAP_ORTAM = { kisitli: false, depo: 'yerel', hatalar: [], bas: Date.now() };
+  function hata(m) { O.hatalar.push(Math.round((Date.now() - O.bas) / 1000) + ' sn · ' + String(m).slice(0, 300)); if (O.hatalar.length > 30) O.hatalar.shift(); }
+  window.addEventListener('error', function (e) { hata((e.message || 'hata') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + e.lineno : '')); });
+  window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; hata('söz: ' + (r && (r.message || r.name) || r)); });
+  try { O.kisitli = self.origin === 'null'; } catch (e) { }
+  function bellek() {
+    var d = {}, s = {
+      getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; },
+      setItem: function (k, v) { d[String(k)] = String(v); },
+      removeItem: function (k) { delete d[String(k)]; },
+      clear: function () { d = {}; },
+      key: function (i) { return Object.keys(d)[i] || null; }
+    };
+    Object.defineProperty(s, 'length', { get: function () { return Object.keys(d).length; } });
+    return s;
+  }
+  ['localStorage', 'sessionStorage'].forEach(function (ad) {
+    var ok = false;
+    try { var s = window[ad]; s.setItem('__kitap', '1'); s.removeItem('__kitap'); ok = true; } catch (e) { }
+    if (ok) return;
+    O.depo = 'bellek'; O.kisitli = true;
+    try { Object.defineProperty(window, ad, { value: bellek(), configurable: true, writable: true }); } catch (e) { hata('bellek deposu kurulamadı'); }
+  });
+  if (O.kisitli) document.documentElement.className += ' kisitli';
+  /* yeni sekme: açılamazsa false (çağıran sayfadaki karekodu/adresi gösterir) */
+  O.ac = function (adres) {
+    var w = null;
+    try { w = window.open(adres, '_blank'); } catch (e) { w = null; }
+    if (w) { try { w.opener = null; } catch (e) { } return true; }
+    return false;
+  };
+})();
+</script>
 <title>Arapça 9 — 1. Ünite: Haydi Tanışalım (2026-2027)</title>
 <meta name="description" content="9. sınıf Arapça ders kitabı (Anadolu İmam Hatip Lisesi, 2026-2027): sayfa çevirmeli kitap; sesler, videolar, şarkılar, hafıza kartları ve ünite sonu değerlendirmeleri.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='3' width='20' height='18' rx='3' fill='%23E3A02A'/%3E%3Cpath d='M12 6v12M5 7h5M5 11h5M14 7h5M14 11h5' stroke='%23122040' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">

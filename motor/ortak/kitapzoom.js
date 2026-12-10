@@ -2069,7 +2069,7 @@
       var olcek = o.r.width / KK_EN;                                  /* ekranda bir birimin pikseli */
       var cz = KK.cz = { id: e.pointerId, s: o.s, o: o, c: c, t0: Date.now(), adim: Math.max(0.1, (KK_ADIM[e.pointerType] || 0.75) / olcek), olcek: olcek,
                          f: kkSuzgec(e.pointerType), hiz0: kkHiz0(), baski: false, fk: null, hizlar: [], don: 0, tah: null,
-                         k: '', g: 0, el: null };
+                         k: '', g: 0, el: null, tur: e.pointerType };
       cz.f.ekle(e.clientX, e.clientY, e.timeStamp || 0);
       if (!fos && !ok) c.b = [kkBaskili(e) ? kkOran(cz, e) : (cz.fk = 0.9)];
       cz.el = kkCanliKap(c);
@@ -2413,6 +2413,10 @@
       if (!KK.acik || !e.target || !e.target.closest || !e.target.closest('.kitap')) return;
       if (e.target.closest('.kk-ce-girdi')) return;                 /* CEVAPLA: yazı satırına yazılıyor */
       if (e.pointerType === 'pen') kkKalemUcu();                  /* kalem ucu: parmak gezsin */
+      /* v16 AVUÇ: kalem yazarken değen el ne çizer ne sayfayı kaydırır; iri temas (avuç, kol) yazı kipinde yok sayılır */
+      if (e.pointerType === 'touch' && (KK.cz && KK.cz.tur === 'pen' || (kalemYazar() && Math.min(e.width || 0, e.height || 0) > 48))) {
+        e.preventDefault(); e.stopPropagation(); KK.avuc = KK.avuc || {}; KK.avuc[e.pointerId] = 1; return;
+      }
       KK.sonGez = kkGezinir(e);
       if (KK.sonGez) return;                                      /* imleç / parmak: sayfada gezer */
       if (panelAcik() || tanitimAcik) return;
@@ -2433,6 +2437,7 @@
       kkCizBasla(e, o);
     }
     function kkOynat(e) {
+      if (KK.avuc && KK.avuc[e.pointerId]) { e.stopPropagation(); return; }   /* v16: avuç */
       var d = KK.dok[e.pointerId];
       if (d) { d.x = e.clientX; d.y = e.clientY; }
       if (KK.iki) { if (d) { e.preventDefault(); kkIkiOynat(); } return; }
@@ -2471,6 +2476,7 @@
       if (yeni) { kkCanliZamanla(); kkYolVer(e.clientX, e.clientY); }
     }
     function kkBirak(e) {
+      if (KK.avuc && KK.avuc[e.pointerId]) { delete KK.avuc[e.pointerId]; e.stopPropagation(); return; }   /* v16: avuç */
       var d = KK.dok[e.pointerId];
       delete KK.dok[e.pointerId];
       if (KK.iki) { if (Object.keys(KK.dok).length < 2) KK.iki = null; if (d) e.stopPropagation(); return; }
@@ -2489,7 +2495,7 @@
     }
     function kkIkiBasla() {
       var cz = KK.cz;
-      if (cz) { if (Date.now() - cz.t0 < 280 || cz.c.p.length < 10) kkCizAt(); else kkCizBitir(); }
+      if (cz) { if (Date.now() - cz.t0 < 450 || cz.c.p.length < 10) kkCizAt(); else kkCizBitir(); }   /* v16: 280 → 450 ms (avuç / ikinci parmak) */
       KK.bekle = null;
       if (KK.sil) kkSilgiBitir();
       if (KK.ce) ceIptal();                                          /* CEVAPLA: iki parmak — koyma */
@@ -2682,7 +2688,7 @@
     }
     function kkTercihYaz() {
       var t = { r: KK.renk, w: KK.kal, a: KK.sonArac, t: KK.takip ? 1 : 0, k: KK.kucuk ? 1 : 0 };
-      if (KK.parmakT === 0 || KK.parmakT === 1) t.pg = KK.parmakT;
+      if ((KK.parmakT === 0 || KK.parmakT === 1) && !KK.parmakOto) t.pg = KK.parmakT;   /* v16: kendiliğinden algılanan saklanmaz */
       if (KK.silme === 'y') t.sm = 'y';
       t.y = KK.sabit ? { k: KK.sabit.k, x: +KK.sabit.x.toFixed(4), y: +KK.sabit.y.toFixed(4) } : 0;   /* 0: kendisi yer seçsin (v12) */
       try { localStorage.setItem(KK_TERCIH, JSON.stringify(t)); } catch (e) { }
@@ -3177,9 +3183,11 @@
        kapatılır; seçim bu cihazda kalır. */
     function kkKalemUcu() {
       if (KK.parmakT != null) return;
-      KK.parmakT = 1; KK.parmak = true;
-      kkTercihYaz(); kkPaletGuncelle(); zUygula(false);
-      kkTost('Kalem ucu algılandı: kalemle yazarsın, parmakla gezersin (Kalem ayarlarından kapatılır)');
+      /* v16 (10.12.2026): yalnız bu açılış için. Tahtada bir öğretmen kalemle dokununca sonraki öğretmenin
+         parmağı da çizmez olmasın diye cihaza yazılmaz; elle seçilen (Kalem ayarları) saklanır. */
+      KK.parmakT = 1; KK.parmak = true; KK.parmakOto = 1;
+      kkPaletGuncelle(); zUygula(false);
+      kkTost('Kalem ucu algılandı: kalemle yazarsın, parmakla gezersin (bu açılış için · Kalem ayarlarından değişir)');
     }
 
     /* ---------- seçimler ---------- */
@@ -3229,7 +3237,7 @@
       else if (k === 'tut') return;                               /* tutamak: sürükle / çift dokun (kkTut…) */
       else if (k === 'parmak') {
         if (kkYanki(e)) return;
-        KK.parmak = !KK.parmak; KK.parmakT = KK.parmak ? 1 : 0; kkTercihYaz(); kkPaletGuncelle(); zUygula(false);
+        KK.parmak = !KK.parmak; KK.parmakT = KK.parmak ? 1 : 0; KK.parmakOto = 0; kkTercihYaz(); kkPaletGuncelle(); zUygula(false);
         kkTost(KK.parmak ? 'Parmakla gez açık: kalem ucu yazar, parmak sayfada gezer' : 'Parmakla gez kapalı: parmak da yazar');
       }
       else if (k === 'dokbuy') {                                    /* KALEM MENÜSÜ DÜZENİ: dokununca büyüt aç / kapa */
@@ -3570,15 +3578,22 @@
         }
         var is = (pakSira[b] || Promise.resolve()).then(function () {
           if (pakTum[b]) return dilim(pakTum[b], a);
+          /* v16 (10.12.2026) DÖGEM: Content-Range çerçeveye açılmıyor (Expose-Headers yok) → 206 + doğru boy yeter.
+             Eski Chrome Range için ön sorgu (OPTIONS) yapar, DÖGEM ona izin vermez → grup bir kez bütün iner. */
+          function tum() {
+            return fetch(yol).then(function (r) { if (!r.ok) throw new Error('pak ' + r.status); return r.arrayBuffer(); })
+              .then(function (buf) { if (buf.byteLength < a + n) throw new Error('pak kısa'); pakTum[b] = buf; return dilim(buf, a); });
+          }
+          if (window.KITAP_RANGE_YOK) return tum();
           return fetch(yol, { headers: { Range: 'bytes=' + a + '-' + (a + n - 1) } }).then(function (r) {
             if (!r.ok) throw new Error('pak ' + r.status);
             var cr = r.headers.get('Content-Range') || '';
             return r.arrayBuffer().then(function (buf) {
-              if (r.status === 206 && cr.indexOf('bytes ' + a + '-') === 0 && buf.byteLength >= n) return dilim(buf, 0);
-              if (r.status === 200 && buf.byteLength >= a + n) { pakTum[b] = buf; return dilim(buf, a); }
+              if (r.status === 206 && buf.byteLength >= n && (!cr || cr.indexOf('bytes ' + a + '-') === 0)) return dilim(buf, 0);
+              if (r.status === 200 && buf.byteLength >= a + n) { pakTum[b] = buf; window.KITAP_RANGE_YOK = 1; return dilim(buf, a); }
               throw new Error('pak parçası eksik');
             });
-          });
+          }, function (h) { window.KITAP_RANGE_YOK = 1; throw h; }).catch(function () { return tum(); });
         });
         pakSira[b] = is.catch(function () { });
         parca[no] = is;

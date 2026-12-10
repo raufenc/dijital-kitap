@@ -651,8 +651,15 @@
     return u;
   }
   function yeniSekme(adres) {
+    /* v16: 'noopener' ile window.open başarıda da null döner → eskiden ikinci sekme açılıyordu.
+       DÖGEM çerçevesinde yeni sekme hiç açılmaz: kullanıcıya söylenir. */
+    var O = window.KITAP_ORTAM;
+    if (O && O.ac) {
+      if (!O.ac(adres) && window.KitapUyg && window.KitapUyg.tost) window.KitapUyg.tost('Bu sayfa yeni sekme açmaya izin vermiyor', 2600);
+      return;
+    }
     var w = null;
-    try { w = window.open(adres, '_blank', 'noopener'); } catch (e) { w = null; }
+    try { w = window.open(adres, '_blank'); if (w) w.opener = null; } catch (e) { w = null; }
     if (!w) {                                                     /* açılır pencere engeli: aynı adres bağlantıyla */
       var a = document.createElement('a');
       a.href = adres; a.target = '_blank'; a.rel = 'noopener';
@@ -664,6 +671,7 @@
     var v = document.getElementById('videoOyn');
     var vTam = dugme('tam', IK_TAM, 'Tam ekran', 'Tam ekranda göster');
     var vYeni = dugme('yeni', IK_SEK, 'Yeni sekmede', 'Videoyu yeni sekmede aç');
+    if (window.KITAP_ORTAM && window.KITAP_ORTAM.kisitli) vYeni.style.display = 'none';   /* v16: DÖGEM yeni sekme açtırmaz */
     yerlestir(pV, [vTam, vYeni]);
     susle(document.getElementById('videoIndir'), IK_INDIR);
     vTam.addEventListener('click', function () {

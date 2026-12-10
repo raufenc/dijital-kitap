@@ -1,0 +1,2 @@
+var ScormDriver = (function(){ function bul(w){ for (var n = 0; w && n < 10; n++) { try { if (w.API) return w.API; } catch (e) { return null; } if (w.parent === w) break; w = w.parent; } return null; }
+  var api = bul(window); if (api) { try { api.LMSInitialize(""); } catch (e) {} } return { bagli: !!api }; })();

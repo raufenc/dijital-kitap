@@ -12,7 +12,7 @@
      zip yazılırken tek tek okunur.
    ============================================================ */
 import { unzipSync, deflateSync } from "../lib/fflate.js";
-import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=15";
+import { esle, adayListesi, siraliAday, dosyaSinifi, etiketOku } from "./esle.js?v=16";
 
 export class Tembel {
   constructor(boyut, veri) { this.boyut = boyut; this.veri = veri; }   // veri(): Promise<Uint8Array|Blob>
@@ -102,7 +102,7 @@ export async function claudeSor({ adres, sifre, kitap, yon, karekodlar, dosyalar
 }
 
 /* ---------------------------------------------------------- pakete koyma */
-const KALKAN = '<script>/* kitap: bu etkinliğin LMS kaydı kendi içinde kalır, DÖGEM kaydına dokunmaz */(function(){var k={},t=function(){return"true"},b=function(){return""},z=function(){return"0"},g=function(n){return k[n]||""},s=function(n,v){k[n]=String(v);return"true"};window.API={LMSInitialize:t,LMSFinish:t,LMSGetValue:g,LMSSetValue:s,LMSCommit:t,LMSGetLastError:z,LMSGetErrorString:b,LMSGetDiagnostic:b};window.API_1484_11={Initialize:t,Terminate:t,GetValue:g,SetValue:s,Commit:t,GetLastError:z,GetErrorString:b,GetDiagnostic:b}})();</script>';
+const KALKAN = '<script>/* kitap: bu etkinliğin LMS kaydı kendi içinde kalır, DÖGEM kaydına dokunmaz */(function(){var k={},t=function(){return"true"},b=function(){return""},z=function(){return"0"},g=function(n){return k[n]||""},s=function(n,v){k[n]=String(v);return"true"};window.API={LMSInitialize:t,LMSFinish:t,LMSGetValue:g,LMSSetValue:s,LMSCommit:t,LMSGetLastError:z,LMSGetErrorString:b,LMSGetDiagnostic:b};window.API_1484_11={Initialize:t,Terminate:t,GetValue:g,SetValue:s,Commit:t,GetLastError:z,GetErrorString:b,GetDiagnostic:b};/* v16: DÖGEM çerçevesinde (köken null) localStorage hata atar; etkinlik çökmesin diye oturum belleği */["localStorage","sessionStorage"].forEach(function(a){try{window[a].setItem("_d","1");window[a].removeItem("_d")}catch(e){var m={};try{Object.defineProperty(window,a,{configurable:true,value:{getItem:function(n){return Object.prototype.hasOwnProperty.call(m,n)?m[n]:null},setItem:function(n,v){m[n]=String(v)},removeItem:function(n){delete m[n]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}}})}catch(x){}}})})();</script>';
 const KALKAN_B = new TextEncoder().encode(KALKAN);
 function kalkanla(bayt) {
   // kodlamaya dokunmadan bayt düzeyinde <head …> arkasına ekle

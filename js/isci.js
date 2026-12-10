@@ -202,9 +202,12 @@ onmessage = async (e) => {
       doc = mupdf.Document.openDocument(veri, "application/pdf");
       const N = doc.countPages(), sayfalar = [];
       if (e.data.ozet) {
+        // v16: PageLabels yoksa mupdf "1, 2, 3…" uydurur; o zaman etiket boş kalır, fark kenardaki numaradan bulunur
+        let etiketli = false;
+        try { const k = doc.getTrailer().get("Root").get("PageLabels"); etiketli = !!k && !k.isNull(); } catch (h) { etiketli = false; }
         for (let i = 0; i < N; i++) {
           const sf = doc.loadPage(i), b = sf.getBounds();
-          sayfalar.push({ olcu: [b[2] - b[0], b[3] - b[1]], kok: [b[0], b[1]], etiket: sf.getLabel ? sf.getLabel() : "" });
+          sayfalar.push({ olcu: [b[2] - b[0], b[3] - b[1]], kok: [b[0], b[1]], etiket: etiketli && sf.getLabel ? sf.getLabel() : "" });
           sf.destroy?.();
         }
       }

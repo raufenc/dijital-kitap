@@ -7,7 +7,9 @@ export const oturum = "o-" + new Date().toISOString().slice(0, 16).replace(/[-:T
 let surum = "";
 export function surumAyarla(s) { surum = s; }
 
+const DENEME = /[?&]deneme=1/.test(location.search);   // test/denetim.mjs: kayıt gönderilmez
 export function kaydet(olay, veri = {}) {
+  if (DENEME) return;
   try {
     let govde = JSON.stringify({ olay, cihaz, oturum, surum, site: location.host, ...veri });
     if (govde.length > 23000) govde = JSON.stringify({ olay, cihaz, oturum, surum, site: location.host, kirpildi: true, ozet: JSON.stringify(veri).slice(0, 20000) });

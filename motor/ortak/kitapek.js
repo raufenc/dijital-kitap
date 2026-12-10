@@ -74,7 +74,9 @@
       '<button type="button" role="menuitem" data-kx="anlatim">' + svg('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/>') +
         '<span><b>Bütün anlatım</b><small>Büyütme, kalem, ders modu, tahta</small></span></button>' +
       '<button type="button" role="menuitem" data-kx="kisayol">' + svg('<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/>') +
-        '<span><b>Klavye kısayolları</b><small>Akıllı tahta klavyesi ve bilgisayar için</small></span></button>';
+        '<span><b>Klavye kısayolları</b><small>Akıllı tahta klavyesi ve bilgisayar için</small></span></button>' +
+      '<button type="button" role="menuitem" data-kx="tani" class="kx-tani-m">' + svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/>') +
+        '<span><b>Sorun mu var?</b><small>Tanı bilgisi · ekranın fotoğrafını gönderin</small></span></button>';
     document.body.appendChild(menu);
     menu.addEventListener('click', function (e) {
       var b = e.target.closest('[data-kx]'); if (!b) return;
@@ -83,6 +85,7 @@
       if (k === 'tur') turBaslat();
       else if (k === 'anlatim') { try { U.Z.tanitim(); } catch (x) { } }
       else if (k === 'kisayol') kisayolAc();
+      else if (k === 'tani') taniAc();
     });
     document.addEventListener('pointerdown', function (e) {
       if (menu && !menu.hidden && !menu.contains(e.target) && e.target !== yTus && !yTus.contains(e.target)) menuAc(false);
@@ -253,21 +256,85 @@
   }
 
   /* ==========================================================
+     TANI BİLGİSİ (v16, 10.12.2026) — akıllı tahtada konsol yok: öğretmen bu ekranın fotoğrafını gönderir.
+     «Nasıl kullanılır?» menüsünün sonunda; kitap adına 5 kez hızlı dokunmak da açar.
+     ========================================================== */
+  var sonDokunus = '—';
+  document.addEventListener('pointerdown', function (e) {
+    sonDokunus = (e.pointerType || '?') + (e.width ? ' · ' + Math.round(e.width) + '×' + Math.round(e.height) + ' px' : '') + (e.pressure ? ' · baskı ' + e.pressure.toFixed(2) : '');
+  }, true);
+  function tarayici() {
+    var u = navigator.userAgent || '', m;
+    var ad = (m = /Edg\/(\d+)/.exec(u)) ? 'Edge ' + m[1] : (m = /OPR\/(\d+)/.exec(u)) ? 'Opera ' + m[1] : (m = /Firefox\/(\d+)/.exec(u)) ? 'Firefox ' + m[1] :
+      (m = /Chrom(?:e|ium)\/(\d+)/.exec(u)) ? 'Chrome ' + m[1] : (m = /Version\/(\d+).*Safari/.exec(u)) ? 'Safari ' + m[1] : 'bilinmiyor';
+    var is = /Android/.test(u) ? 'Android' : /Windows NT 10/.test(u) ? 'Windows 10/11' : /Windows NT 6\.1/.test(u) ? 'Windows 7' : /Windows/.test(u) ? 'Windows' :
+      /Pardus|ETAP/i.test(u) ? 'Pardus' : /Linux/.test(u) ? 'Linux' : /Mac OS X/.test(u) ? 'macOS' : /CrOS/.test(u) ? 'ChromeOS' : '';
+    return ad + (is ? ' · ' + is : '');
+  }
+  var taniKutu = null;
+  function taniSatirlar() {
+    var O = window.KITAP_ORTAM || {}, V = window.KITAP_VERI || {}, S = window.KitapScorm;
+    var depo = O.depo === 'bellek' ? 'yalnız bu açılış (tarayıcı deposu kapalı)' : 'bu tarayıcıda kalıcı';
+    return [
+      ['Kitap', (V.ad || document.title) + (V.motor ? ' · motor ' + V.motor : '')],
+      ['Tarayıcı', tarayici()],
+      ['Açıldığı yer', O.kisitli ? 'kısıtlı çerçeve (DÖGEM gibi): yeni sekme açılmaz' : (window.top !== window ? 'çerçeve içinde' : 'doğrudan')],
+      ['Kayıt', depo + (S && S['var'] ? ' · LMS bağlı' : ' · LMS yok')],
+      ['Dosya okuma', window.KITAP_RANGE_YOK ? 'parça okunamıyor, dosya bütün iniyor' : 'parça parça'],
+      ['Dokunma', (window.PointerEvent ? 'Pointer Events var' : 'Pointer Events YOK (kalem ve kaydırma çalışmaz)') + ' · en çok ' + (navigator.maxTouchPoints || 0) + ' parmak'],
+      ['Son dokunuş', sonDokunus],
+      ['Ekran', innerWidth + '×' + innerHeight + ' · piksel oranı ' + (window.devicePixelRatio || 1)],
+      ['Saat', new Date().toLocaleString('tr-TR')]
+    ];
+  }
+  function taniAc() {
+    if (!taniKutu) {
+      taniKutu = document.createElement('div'); taniKutu.className = 'kx-kisayol kx-tani';
+      document.body.appendChild(taniKutu);
+      taniKutu.addEventListener('click', function (e) { if (e.target === taniKutu || e.target.closest('[data-kx="kapat"]')) taniKutu.hidden = true; });
+      document.addEventListener('keydown', function (e) { if (!taniKutu.hidden && e.key === 'Escape') { e.stopPropagation(); taniKutu.hidden = true; } }, true);
+    }
+    var O = window.KITAP_ORTAM || {}, H2 = (O.hatalar || []).slice(-8);
+    taniKutu.innerHTML = '<div class="kx-ky-ic" role="dialog" aria-modal="true" aria-label="Tanı bilgisi"><div class="kx-ky-bas"><h3>Tanı bilgisi</h3>' +
+      '<button type="button" class="kx-ky-kapat" data-kx="kapat">Kapat</button></div>' +
+      '<p class="kx-tani-not">Kitapta bir sorun gördüyseniz bu ekranın fotoğrafını çekip gönderin.</p><dl>' +
+      taniSatirlar().map(function (k) { return '<dt>' + kac(k[0]) + '</dt><dd>' + kac(k[1]) + '</dd>'; }).join('') +
+      '<dt>Hatalar</dt><dd>' + (H2.length ? H2.map(kac).join('<br>') : 'yok') + '</dd></dl></div>';
+    taniKutu.hidden = false;
+    var b = $('.kx-ky-kapat', taniKutu); try { b.focus({ preventScroll: true }); } catch (e) { }
+  }
+  (function () {                                                   /* kitap adına 5 hızlı dokunuş */
+    var say = 0, t0 = 0;
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest || !e.target.closest('.marka')) return;
+      var t = Date.now(); if (t - t0 > 2500) say = 0; t0 = t;
+      if (++say >= 5) { say = 0; taniAc(); }
+    }, true);
+  })();
+  window.KitapTani = { ac: taniAc, satirlar: taniSatirlar };
+
+  /* ==========================================================
      PAK OKUYUCU — bir dosyanın içinden parça (Range; sunucu vermezse dosya bir kez bütün iner)
      ========================================================== */
   var pakSira = {}, pakTum = {};
   function pakParca(yol, a, n) {
     var is = (pakSira[yol] || Promise.resolve()).then(function () {
       if (pakTum[yol]) return pakTum[yol].slice(a, a + n);
+      /* v16: DÖGEM Content-Range'i açmıyor; eski Chrome'da Range ön sorguya takılır → dosya bir kez bütün iner */
+      function tum() {
+        return fetch(yol).then(function (r) { if (!r.ok) throw new Error('pak ' + r.status); return r.arrayBuffer(); })
+          .then(function (buf) { if (buf.byteLength < a + n) throw new Error('pak kısa'); pakTum[yol] = buf; return buf.slice(a, a + n); });
+      }
+      if (window.KITAP_RANGE_YOK) return tum();
       return fetch(yol, { headers: { Range: 'bytes=' + a + '-' + (a + n - 1) } }).then(function (r) {
         if (!r.ok) throw new Error('pak ' + r.status);
         var cr = r.headers.get('Content-Range') || '';
         return r.arrayBuffer().then(function (buf) {
-          if (r.status === 206 && cr.indexOf('bytes ' + a + '-') === 0 && buf.byteLength >= n) return buf.slice(0, n);
-          if (r.status === 200 && buf.byteLength >= a + n) { pakTum[yol] = buf; return buf.slice(a, a + n); }
+          if (r.status === 206 && buf.byteLength >= n && (!cr || cr.indexOf('bytes ' + a + '-') === 0)) return buf.slice(0, n);
+          if (r.status === 200 && buf.byteLength >= a + n) { pakTum[yol] = buf; window.KITAP_RANGE_YOK = 1; return buf.slice(a, a + n); }
           throw new Error('pak parçası eksik');
         });
-      });
+      }, function (h) { window.KITAP_RANGE_YOK = 1; throw h; }).catch(function () { return tum(); });
     });
     pakSira[yol] = is.catch(function () { });
     return is;
@@ -344,7 +411,7 @@
       $('#belgeRozet').textContent = tur === 'resim' ? 'Resim' : tur === 'dosya' ? 'Dosya' : 'Belge';
       $('#belgeBaslik').textContent = k.ad + (k.s && !/\bs\.\s*\d/.test(k.ad) ? ' · s. ' + k.s : '');
       $('#belgeSayac').textContent = '';
-      $('#belgeYeni').onclick = function () { window.open(k.yol, '_blank', 'noopener'); };
+      $('#belgeYeni').onclick = function () { var O = window.KITAP_ORTAM; if (O && O.ac ? !O.ac(k.yol) : !window.open(k.yol, '_blank')) U.tost('Bu sayfa yeni sekme açmaya izin vermiyor', 2600); };
       $('#belgeIndir').onclick = function () { belgeIndir(k); };
       govde.className = 'pgovde kx-bgovde kx-' + tur;
       govde.scrollTop = 0;
@@ -377,7 +444,7 @@
           '<p>Bu dosya kitabın içinde gösterilemiyor. İndirip bilgisayarınızdaki programla açabilirsiniz.</p>' +
           '<div><button type="button" class="kx-birincil" data-kx="indir">İndir</button><button type="button" data-kx="yeni">Yeni sekmede aç</button></div></div>';
         $('[data-kx="indir"]', govde).onclick = function () { belgeIndir(k); };
-        $('[data-kx="yeni"]', govde).onclick = function () { window.open(k.yol, '_blank', 'noopener'); };
+        $('[data-kx="yeni"]', govde).onclick = function () { var O = window.KITAP_ORTAM; if (O && O.ac ? !O.ac(k.yol) : !window.open(k.yol, '_blank')) U.tost('Bu sayfa yeni sekme açmaya izin vermiyor', 2600); };
       }
     }
   };
