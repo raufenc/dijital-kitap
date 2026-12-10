@@ -1,0 +1,31 @@
+name: Teslim denetimi
+on:
+  push:
+    branches: [main, deneme]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  denetim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+      - name: Denetim
+        env:
+          CHROME_YOLU: ${{ steps.chrome.outputs.chrome-path }}
+        run: node --expose-internals test/denetim.mjs
+      - name: Rapor
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: denetim-raporu
+          path: |
+            test/cikti/rapor.json
+            test/cikti/*.png
+            test/cikti/fabrika-*.json
