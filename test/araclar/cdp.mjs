@@ -5,7 +5,10 @@ import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// GitHub Actions'ta setup-chrome'un kurduğu "Chrome for Testing" H.264 (mp4) çözemez; tahtalardaki gibi
+// gerçek Google Chrome varsa (ubuntu-latest'te hazır gelir) önce o denenir.
 const ADAYLAR = [
+  process.env.CI ? "/usr/bin/google-chrome" : null,
   process.env.CHROME_YOLU,
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium-browser", "/usr/bin/chromium",
