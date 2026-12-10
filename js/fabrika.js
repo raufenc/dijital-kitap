@@ -2,10 +2,10 @@
    M1'deki fabrika.py'nin birebir karşılığı: analiz (yön, kapak açılımı, basılı sayfa farkı, içindekiler),
    sayfa işleme (işçi havuzu), paket kurma (veri.js, icindekiler.js, index.html, imsmanifest.xml, dosyalar.js) ve zip. */
 import { zipSync } from "../lib/fflate.js";
-import { svgTemizle } from "./svg.js?v=13";
-import { boyutu, Tembel } from "./malzeme.js?v=13";
+import { svgTemizle } from "./svg.js?v=14";
+import { boyutu, Tembel } from "./malzeme.js?v=14";
 
-export const SURUM = "13";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
+export const SURUM = "14";   // herhangi bir js değişince artır; index.html, arayuz.js, denetim.js içindeki ?v= damgaları da aynı sayıya çekilir
 const MOTOR_KOK = new URL("../motor/", import.meta.url);
 const SIKISMIS = /\.(webp|png|jpg|mp3|mp4|ttf|zip)$/i;
 const RAKAM = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",

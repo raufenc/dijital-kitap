@@ -270,3 +270,8 @@ html.dar.kk-acik header.ust .yan-ilerleme { display: none !important; }
 .kk-serit.kk-yuva-alt .kk-ce-sayilar { position: fixed !important; left: 6px; right: 6px; bottom: 64px; order: 8; }
 /* ayarlar: tek kapat yeter, «Otomatik takip» artık yok */
 .kk-ayar [data-kk="takip"], .kk-ayar .kk-bitti { display: none !important; }
+
+/* v13.1 — Rauf: "kalemi kapat diyorum kapatmıyor": yuva kuralları (display:grid/flex !important) gizli şeridi
+   görünür tutuyordu. Kapalı kalemin şeridi her düzende gizli kalır. */
+html .kk-serit[hidden], html .kk-serit.kk-yuva[hidden], html .kk-serit.kk-yuva-ic[hidden], html .kk-serit.kk-yuva-alt[hidden], html .kk-serit.kk-yuva-sol[hidden] { display: none !important; }
+html .kk-ayar[hidden] { display: none !important; }
