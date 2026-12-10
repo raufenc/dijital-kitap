@@ -470,11 +470,12 @@
      ========================================================== */
   var HAREKE = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;
   function norm(t) {
-    t = String(t || '').normalize('NFKC').replace(HAREKE, '');
+    t = String(t || ''); if (t.normalize) t = t.normalize('NFKC'); t = t.replace(HAREKE, '');
     t = t.replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي');
     t = t.toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ç/g, 'c')
       .replace(/[âà]/g, 'a').replace(/[îì]/g, 'i').replace(/[ûù]/g, 'u').replace(/[êé]/g, 'e');
-    return t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    /* v14.1: eski tahta tarayıcıları \p{L} (ES2018) okuyamaz, bütün dosya düşer; harf aralıkları elle */
+    return t.replace(/[^0-9A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+/g, ' ').trim();
   }
   var A = { yuk: null, dizin: null };
   function aramaYukle() {
