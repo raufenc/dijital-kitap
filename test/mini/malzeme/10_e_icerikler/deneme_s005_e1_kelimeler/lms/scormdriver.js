@@ -1,2 +1,3 @@
-var ScormDriver = (function(){ function bul(w){ for (var n = 0; w && n < 10; n++) { try { if (w.API) return w.API; } catch (e) { return null; } if (w.parent === w) break; w = w.parent; } return null; }
-  var api = bul(window); if (api) { try { api.LMSInitialize(""); } catch (e) {} } return { bagli: !!api }; })();
+var ScormDriver = (function(){ function tara(w){ var n = 0; while ((w.API == null) && w.parent != null && w.parent != w && n < 500) { n++; w = w.parent; } return w.API; }
+  var api = null; if (window.parent != null && window.parent != window) api = tara(window.parent);
+  if (!api) api = window.API; if (api) api.LMSInitialize(""); return { bagli: !!api, ic: api === window.API }; })();

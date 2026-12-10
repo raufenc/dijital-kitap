@@ -131,14 +131,16 @@ const ETKINLIK = {
     var v = JSON.parse(x.responseText); document.getElementById("baslik").textContent = v.baslik;
     document.getElementById("resim").src = "story_content/" + v.resim;
     var kayit = "yok"; try { localStorage.setItem("story_resume", "1"); kayit = localStorage.getItem("story_resume") === "1" ? "var" : "yok"; } catch (e) { kayit = "hata:" + e.name; }
-    document.getElementById("durum").textContent = "hazır · kayıt " + kayit + " · LMS " + (window.ScormDriver && ScormDriver.bagli ? "var" : "yok");
+    document.getElementById("durum").textContent = "hazır · kayıt " + kayit + " · LMS " + (window.ScormDriver && ScormDriver.bagli ? (ScormDriver.ic ? "var" : "kitabınki") : "yok");
     document.body.setAttribute("data-hazir", "1");
   }; x.onerror = function(){ document.getElementById("durum").textContent = "veri okunamadı"; }; x.send();
 })();`,
   "story_content/veri.json": JSON.stringify({ baslik: "كلمات جديدة", resim: "resim.svg" }),
   "story_content/resim.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><circle cx="48" cy="48" r="40" fill="#2b6cb0"/><path d="M30 50l12 12 24-28" stroke="#fff" stroke-width="8" fill="none"/></svg>`,
-  "lms/scormdriver.js": `var ScormDriver = (function(){ function bul(w){ for (var n = 0; w && n < 10; n++) { try { if (w.API) return w.API; } catch (e) { return null; } if (w.parent === w) break; w = w.parent; } return null; }
-  var api = bul(window); if (api) { try { api.LMSInitialize(""); } catch (e) {} } return { bagli: !!api }; })();`,
+  // Storyline'ın scormdriver.js'i gibi: önce üst pencerelerde try'sız arar (DÖGEM'de üste dokunmak hata atar), sonra kendinde
+  "lms/scormdriver.js": `var ScormDriver = (function(){ function tara(w){ var n = 0; while ((w.API == null) && w.parent != null && w.parent != w && n < 500) { n++; w = w.parent; } return w.API; }
+  var api = null; if (window.parent != null && window.parent != window) api = tara(window.parent);
+  if (!api) api = window.API; if (api) api.LMSInitialize(""); return { bagli: !!api, ic: api === window.API }; })();`,
   "imsmanifest.xml": `<?xml version="1.0"?><manifest identifier="deneme"><resources><resource identifier="r1" type="webcontent" href="index_lms.html"/></resources></manifest>`,
 };
 

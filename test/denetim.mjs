@@ -195,6 +195,13 @@ async function lmsDenetle(B, port, P) {
     const o = await ic("({k: KITAP_ORTAM.kisitli, d: KITAP_ORTAM.depo})");
     yaz("LMS: sıradan ortam (yerel kayıt)", !o.k && o.d === "yerel", JSON.stringify(o));
     await ic("KitapUyg.git(KitapUyg.flip.aktif + 2)"); await bekle(1500);
+    // etkinlik kendi sahte LMS'ini kullanmalı, kitabın (LMS'in) kaydına yazmamalı
+    const et = await ic("(function(){var K=KitapUyg.K.kaynak;for(var i in K) if(K[i].tur==='etkinlik'){KitapUyg.ac(i);return i}})()");
+    await bekle(3500);
+    let durum = null;
+    for (const [, v] of S.baglamlar) { if (!v.varsayilan) continue; try { const r = await S.degerlendir("document.body && document.body.getAttribute('data-hazir') ? document.getElementById('durum').textContent : null", { cerceve: (w) => w === v }); if (r) durum = r; } catch {} }
+    yaz("LMS: etkinlik kendi kaydında (kitabın SCORM'una dokunmaz)", /LMS var/.test(durum || ""), `etkinlik ${et}: ${durum}`);
+    await ic("KitapUyg.kapat()");
     const sc = await S.degerlendir("JSON.stringify(window.__scorm)");
     const j = JSON.parse(sc);
     yaz("LMS: SCORM başlatıldı ve konum yazıldı", j.cagri.includes("init") && !!j.veri["cmi.core.lesson_location"], `çağrı ${j.cagri.length}, konum ${j.veri["cmi.core.lesson_location"]}, durum ${j.veri["cmi.core.lesson_status"]}`);

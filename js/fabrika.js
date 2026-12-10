@@ -695,7 +695,7 @@ export function bol(A, d, P, motor, sinir = { b: BOYUT_SINIRI, f: DOSYA_SINIRI }
     const M = new Map(); let b = tb, f = tf;
     const ekle = (n) => { if (n < 1) return; const m = maliyet(n); b += m.b; f += m.f; for (const [ad, boy] of m.dosya) if (!M.has(ad)) { M.set(ad, boy); b += boy; f++; } };
     if (kapak && ilk > 1) ekle(1);
-    if (ilk > 1) ekle(ilk - 1);                              // çift sayfa için bir önceki sayfa gelebilir
+    if (!kapak && ilk > 1) ekle(ilk - 1);                    // kapaksız parçada çift sayfa için önceki sayfa gelebilir (paketKur); kapaklıda boş sayfa girer
     for (let n = ilk; n <= son; n++) ekle(n);
     return { b, f: Math.ceil(f) };
   };

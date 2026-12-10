@@ -38,6 +38,7 @@ function dosyaVer(req, res, yol, dogem, kokSayfa = false) {
   const r = req.headers.range && /bytes=(\d*)-(\d*)/.exec(req.headers.range);
   if (r) {
     const s = r[1] ? +r[1] : st.size - +r[2], t = Math.min(r[1] && r[2] ? +r[2] : st.size - 1, st.size - 1);
+    if (!(s >= 0 && s <= t)) { res.writeHead(416, { ...bas, "Content-Range": `bytes */${st.size}` }); return res.end(); }
     res.writeHead(206, { ...bas, "Content-Range": `bytes ${s}-${t}/${st.size}`, "Content-Length": t - s + 1, "Accept-Ranges": "bytes" });
     return fs.createReadStream(yol, { start: s, end: t }).pipe(res);
   }
